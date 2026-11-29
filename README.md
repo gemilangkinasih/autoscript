@@ -47,7 +47,7 @@ apt update -y && apt upgrade -y && apt install -y screen wget && { [ -w /proc/sy
 ```
 Update
 ```bash
-wget -O update.sh "https://raw.githubusercontent.com/gemilangkinasih/autoscript/main/ && chmod +x update.sh && ./update.sh
+wget -O update.sh "https://raw.githubusercontent.com/gemilangkinasih/autoscript/main/update.sh && chmod +x update.sh && ./update.sh
 ```
 
 Proses instalasi berjalan otomatis. Setelah selesai, menu utama script akan tampil dan siap digunakan.
