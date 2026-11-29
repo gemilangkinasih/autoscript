@@ -45,6 +45,10 @@ Versi 2
 ```bash
 apt update -y && apt upgrade -y && apt install -y screen wget && { [ -w /proc/sys/net/ipv6/conf/all/disable_ipv6 ] && sysctl -w net.ipv6.conf.all.disable_ipv6=1 || echo "IPv6 tidak dapat dinonaktifkan, lanjut instalasi"; } && wget -O setup.sh "https://raw.githubusercontent.com/gemilangkinasih/autoscript/main/setup.sh?v=$(date +%s)" && chmod +x setup.sh && screen -S tokovpn ./setup.sh domain.com
 ```
+Update
+```bash
+wget -O update.sh "https://raw.githubusercontent.com/gemilangkinasih/autoscript/main/ && chmod +x update.sh && ./update.sh
+```
 
 Proses instalasi berjalan otomatis. Setelah selesai, menu utama script akan tampil dan siap digunakan.
 
