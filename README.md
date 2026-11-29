@@ -36,12 +36,13 @@ Gemilang Kinasih Autoscript adalah script instalasi otomatis untuk membangun ser
 ### Instalasi
 
 Salin dan jalankan perintah berikut di terminal VPS (root access):
-
+Versi 1
 ```bash
-apt update -y && apt upgrade -y && \
-sysctl -w net.ipv6.conf.all.disable_ipv6=1 && \
-wget https://raw.githubusercontent.com/gemilangkinasih/autoscript/main/setup.sh && \
-chmod +x setup.sh && ./setup.sh
+apt update -y && apt upgrade -y && apt install -y screen wget && { [ -w /proc/sys/net/ipv6/conf/all/disable_ipv6 ] && sysctl -w net.ipv6.conf.all.disable_ipv6=1 || echo "IPv6 tidak dapat dinonaktifkan, lanjut instalasi"; } && wget -O setup.sh "https://raw.githubusercontent.com/gemilangkinasih/autoscript/main/setup.sh?v=$(date +%s)" && chmod +x setup.sh && screen -S tokovpn ./setup.sh
+```
+Versi 2
+```bash
+apt update -y && apt upgrade -y && apt install -y screen wget && { [ -w /proc/sys/net/ipv6/conf/all/disable_ipv6 ] && sysctl -w net.ipv6.conf.all.disable_ipv6=1 || echo "IPv6 tidak dapat dinonaktifkan, lanjut instalasi"; } && wget -O setup.sh "https://raw.githubusercontent.com/gemilangkinasih/autoscript/main/setup.sh?v=$(date +%s)" && chmod +x setup.sh && screen -S tokovpn ./setup.sh domain.com
 ```
 
 Proses instalasi berjalan otomatis. Setelah selesai, menu utama script akan tampil dan siap digunakan.
