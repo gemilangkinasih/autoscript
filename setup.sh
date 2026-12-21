@@ -73,12 +73,8 @@ apt install wondershaper -y
 REPO="https://raw.githubusercontent.com/gemilangkinasih/autoscript/main/"
 start=$(date +%s)
 
-secs_to_human() {
+function secs_to_human() {
 echo "Installation time : $((${1} / 3600)) hours $(((${1} / 60) % 60)) minute's $((${1} % 60)) seconds"
-}
-
-function print_ok() {
-echo -e "${blue}$1${nc}"
 }
 
 function print_install() {
@@ -95,15 +91,7 @@ echo -e "${green}$1 Success${nc}"
 fi
 }
 
-function is_root() {
-if [[ 0 == "$UID" ]]; then
-    print_ok "Root user Start installation process"
-else
-    print_error "The current user is not the root user, please switch to the root user and run the script again"
-fi
-}
-
-function first_setup(){
+function prepare_system() {
 print_install "Create Direktori Xray"
 mkdir -p /etc/xray
 curl -s ipv4.icanhazip.com > /etc/xray/ipvps
@@ -154,7 +142,7 @@ EOF
     )
 }
 
-function nginx_install() {
+function install_nginx() {
     local os_id
     local os_name
     os_id=$(grep -w ID /etc/os-release | cut -d'=' -f2 | tr -d '"')
@@ -168,7 +156,7 @@ function nginx_install() {
     fi
 }
 
-function haproxy_install() {
+function install_haproxy() {
 OS_ID=$(grep -w ID /etc/os-release | cut -d'=' -f2 | tr -d '"')
 OS_NAME=$(grep -w PRETTY_NAME /etc/os-release | cut -d'=' -f2 | tr -d '"')
 
@@ -253,7 +241,7 @@ exit 0
 fi
 }
 
-function settings_debconf() {
+function configure_debconf() {
 print_install "Settings Debconf Configurations"
 export DEBIAN_FRONTEND=noninteractive
 debconf-set-selections <<<"keyboard-configuration keyboard-configuration/layout select English"
@@ -269,7 +257,7 @@ echo iptables-persistent iptables-persistent/autosave_v6 boolean true | debconf-
 print_success "Debconf Configurations Settings Successfully"
 }
 
-function base_package() {
+function install_packages() {
 print_install "Install Required Packages"
 apt update -y
 apt install sudo -y
@@ -292,7 +280,7 @@ apt autoremove -y >/dev/null 2>&1
 print_success "Install Required Packages"
 }
 
-function pasang_domain() {
+function set_domain() {
     print_install "Install Subdomain Server"
     if [[ -n "${1:-}" ]]; then
         dom="$1"
@@ -351,7 +339,7 @@ function pasang_domain() {
     done
 }
 
-restart_system(){
+function send_report() {
 MYIP=$(curl -sS ipv4.icanhazip.com)
 izinsc="https://raw.githubusercontent.com/gemilangkinasih/autoscript/main/register"
 rm -f /usr/bin/user
@@ -363,30 +351,8 @@ echo "$exp" >/usr/bin/e
 username=$(cat /usr/bin/user)
 exp=$(cat /usr/bin/e)
 
-d1=$(date -d "$valid" +%s)
-d2=$(date -d "$today" +%s)
-certifacate=$(((d1 - d2) / 86400))
-
-DATE=$(date +'%Y-%m-%d')
-datediff() {
-    d1=$(date -d "$1" +%s)
-    d2=$(date -d "$2" +%s)
-    echo -e "Expiry In   : $(( (d1 - d2) / 86400 )) Days"
-}
-
 CITY=$(curl -s ipinfo.io/city )
 ISP=$(curl -s ipinfo.io/org | cut -d " " -f 2-10 )
-
-Info="(${green}Online${nc})"
-Error="(${red}Expired${nc})"
-today=`date -d "0 days" +"%Y-%m-%d"`
-Exp1=$(curl $izinsc | grep $MYIP | awk '{print $4}')
-
-if [[ $today < $Exp1 ]]; then
-sts="${Info}"
-else
-sts="${Error}"
-fi
 
 TIMES="10"
 CHATID=""
@@ -412,7 +378,7 @@ TEXT="
 curl -s --max-time $TIMES -d "chat_id=$CHATID&disable_web_page_preview=1&text=$TEXT&parse_mode=html" $URL >/dev/null
 }
 
-function pasang_ssl() {
+function set_ssl() {
 print_install "Install SSL Subdomain Server"
 rm -rf /etc/xray/xray.key
 rm -rf /etc/xray/xray.crt
@@ -434,7 +400,7 @@ chmod 777 /etc/xray/xray.key
 print_success "Install SSL Subdomain Server"
 }
 
-function make_folder_xray() {
+function prepare_directories() {
 rm -rf /etc/vmess/.vmess.db
 rm -rf /etc/vless/.vless.db
 rm -rf /etc/trojan/.trojan.db
@@ -532,7 +498,7 @@ EOF
 print_success "Install Package Configuration"
 }
 
-function ssh(){
+function configure_ssh() {
 print_install "Install Password SSH"
 wget -O /etc/pam.d/common-password "${REPO}files/password"
 chmod +x /etc/pam.d/common-password
@@ -590,7 +556,7 @@ sed -i 's/AcceptEnv/#AcceptEnv/g' /etc/ssh/sshd_config
 print_success "Install Password SSH"
 }
 
-function udp_mini(){
+function install_udp_limit() {
 print_install "Install Service Limit IP & Quota"
 wget -q -O /root/fv-tunnel ${REPO}config/fv-tunnel
 chmod +x /root/fv-tunnel
@@ -616,7 +582,7 @@ systemctl start udp-mini-3
 print_success "Install Service Limit IP & Quota" 
 }
 
-function ins_SSHD(){
+function install_sshd() {
 print_install "Install SSHD"
 wget -q -O /etc/ssh/sshd_config "${REPO}files/sshd" >/dev/null 2>&1
 chmod 700 /etc/ssh/sshd_config
@@ -626,7 +592,7 @@ systemctl restart ssh
 print_success "Install SSHD" 
 }
 
-function ins_dropbear(){
+function install_dropbear() {
 print_install "Install Dropbear"
 apt-get install dropbear -y
 wget -q -O /etc/default/dropbear "${REPO}config/dropbear.conf"
@@ -638,7 +604,7 @@ chmod +x /usr/sbin/dropbear
 print_success "Install Dropbear" 
 }
 
-function ins_vnstat(){
+function install_vnstat() {
 print_install "Install Vnstat"
 apt -y install vnstat > /dev/null 2>&1
 /etc/init.d/vnstat restart
@@ -659,14 +625,14 @@ rm -rf /root/vnstat-2.6
 print_success "Install Vnstat"
 }
 
-function ins_openvpn(){
+function install_openvpn() {
 print_install "Install OpenVPN"
 wget -q ${REPO}files/openvpn &&  chmod +x openvpn && ./openvpn
 /etc/init.d/openvpn restart
 print_success "Install OpenVPN" 
 }
 
-function ins_backup(){
+function install_backup() {
 print_install "Install Backup Server"
 apt install rclone -y
 printf "q\n" | rclone config
@@ -701,7 +667,7 @@ bash /etc/ipserver
 print_success "Install Backup Server" 
 }
 
-function ins_swab(){
+function install_swap() {
 print_install "Install Swap 2 G"
 gotop_latest="$(curl -s https://api.github.com/repos/xxxserxxx/gotop/releases | grep tag_name | sed -E 's/.*"v(.*)".*/\1/' | head -n 1)"
 gotop_link="https://github.com/xxxserxxx/gotop/releases/download/v$gotop_latest/gotop_v"$gotop_latest"_linux_amd64.deb"
@@ -726,7 +692,7 @@ wget -O /etc/kyt.txt "${REPO}files/issue.net"
 print_success "Install Swap 2 G" 
 }
 
-function ins_epro(){
+function install_ws_proxy() {
 print_install "Install ePro WebSocket Proxy"
 wget -O /usr/bin/ws "${REPO}files/ws" >/dev/null 2>&1
 wget -O /usr/bin/tun.conf "${REPO}config/tun.conf" >/dev/null 2>&1
@@ -752,7 +718,7 @@ apt autoremove -y > /dev/null 2>&1
 print_success "Install ePro WebSocket Proxy" 
 }
 
-ins_udp() {
+function install_udp_custom() {
 print_install "Install UDP-Custom"
 cd
 mkdir -p /root/udp
@@ -811,7 +777,7 @@ systemctl enable udp-custom &>/dev/null
 print_success "Install UDP-Custom"
 }
 
-function ins_restart(){
+function restart_service() {
 print_install "Restarting All Service"
 /etc/init.d/nginx restart
 /etc/init.d/openvpn restart
@@ -842,7 +808,7 @@ rm -f /root/cert.pem
 print_success "Restarting All Service"
 }
 
-function menu(){
+function install_menu() {
 print_install "Install Menu Packages"
 wget -q ${REPO}menu/menu.zip
 unzip menu.zip
@@ -852,7 +818,7 @@ rm -rf menu
 rm -rf menu.zip
 }
 
-function profile(){
+function configure_profile() {
 clear
 cat > /root/.profile << EOF
 # ~/.profile: executed by Bourne-compatible login shells.
@@ -887,7 +853,7 @@ echo "/usr/sbin/nologin" >> /etc/shells
 print_success "Install Menu Packages"
 }
 
-function enable_services(){
+function enable_service() {
 print_install "Enable Service"
 systemctl daemon-reload
 systemctl start netfilter-persistent
@@ -901,52 +867,70 @@ systemctl restart haproxy
 print_success "Enable Service" 
 }
 
-function install(){
-first_setup
-nginx_install
-haproxy_install
-settings_debconf
-base_package
-make_folder_xray
-pasang_domain "${1:-}"
-password_default
-pasang_ssl
-install_xray
-ssh
-udp_mini
-ins_SSHD
-ins_dropbear
-ins_vnstat
-ins_openvpn
-ins_backup
-ins_swab
-ins_epro
-ins_udp
-ins_restart
-menu
-profile
-enable_services
-restart_system
+function install() {
+  # --- fase 1: siapkan sistem & paket
+  prepare_system
+  configure_debconf
+  install_packages
+
+  # --- fase 2: web server & proxy
+  install_nginx
+  install_haproxy
+
+  # --- fase 3: direktori, domain & sertifikat
+  prepare_directories
+  set_domain "${1:-}"
+  set_ssl
+
+  # --- fase 4: core service
+  install_xray
+  configure_ssh
+  install_sshd
+  install_dropbear
+  install_vnstat
+  install_openvpn
+
+  # --- fase 5: tunnel, limit & utilitas
+  install_udp_limit
+  install_backup
+  install_swap
+  install_ws_proxy
+  install_udp_custom
+
+  # --- fase 6: menu, profil, service
+  install_menu
+  configure_profile
+  enable_service
+
+  # --- fase 7: restart & laporan
+  restart_service
+  send_report
+
+  # --- fase 8: bersih-bersih & reboot
+  finish_install
 }
 
-install "$@"
+function finish_install() {
 rm -rf /root/menu
 rm -rf /root/*.zip
 rm -rf /root/*.sh
-rm /root/domain
-rm /root/scdomain
-rm /root/nsdomain
+rm -f /root/domain
+rm -f /root/scdomain
+rm -f /root/nsdomain
 
 clear
 echo "" | tee -a /root/install.log
-echo "████████╗░█████╗░██╗░░██╗░█████╗░██╗░░░██╗██████╗░███╗░░██╗"| tee -a /root/install.log
-echo "╚══██╔══╝██╔══██╗██║░██╔╝██╔══██╗██║░░░██║██╔══██╗████╗░██║"| tee -a /root/install.log
-echo "░░░██║░░░██║░░██║█████═╝░██║░░██║╚██╗░██╔╝██████╔╝██╔██╗██║"| tee -a /root/install.log
-echo "░░░██║░░░██║░░██║██╔═██╗░██║░░██║░╚████╔╝░██╔═══╝░██║╚████║"| tee -a /root/install.log
-echo "░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║"| tee -a /root/install.log
-echo "░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝"| tee -a /root/install.log
+echo "████████╗░█████╗░██╗░░██╗░█████╗░██╗░░░██╗██████╗░███╗░░██╗" | tee -a /root/install.log
+echo "╚══██╔══╝██╔══██╗██║░██╔╝██╔══██╗██║░░░██║██╔══██╗████╗░██║" | tee -a /root/install.log
+echo "░░░██║░░░██║░░██║█████═╝░██║░░██║╚██╗░██╔╝██████╔╝██╔██╗██║" | tee -a /root/install.log
+echo "░░░██║░░░██║░░██║██╔═██╗░██║░░██║░╚████╔╝░██╔═══╝░██║╚████║" | tee -a /root/install.log
+echo "░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║" | tee -a /root/install.log
+echo "░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝" | tee -a /root/install.log
 echo "" | tee -a /root/install.log
 secs_to_human "$(($(date +%s) - ${start}))" | tee -a /root/install.log
 echo -e "${green}Script Successfull Installed" | tee -a /root/install.log
 read -p "$( echo -e "Press ${yellow}[ ${nc}${yellow}Enter${nc} ${yellow}]${nc} For Reboot")"
 reboot
+}
+
+install "$@"
