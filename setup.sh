@@ -8,53 +8,50 @@
 
 rm -rf "$0" 2>/dev/null
 
-GREEN="\033[92;1m"
-green="\033[0;32m"
-RED="\033[31m"
 red="\033[1;31m"
-YELLOW="\033[33m"
-BLUE="\033[94m"
-GRAY="\033[1;30m"
-FONT="\033[0m"
-NC="\033[0m"
-ERROR="${red}[ERROR]${FONT}"
+green="\033[0;32m"
+yellow="\033[33m"
+blue="\033[94m"
+title="\033[40;1;37m"
+nc="\033[0m"
+error="${red}[ERROR]${nc}"
 
 apt install curl
 apt install at
 IP=$( curl -sS ipv4.icanhazip.com )
 clear
-echo -e "\e[33m──────────────────────────────────────────\033[0m"
-echo -e "\033[40;1;37m            AUTOSCRIPT PREMIUM            \033[0m"
-echo -e "\e[33m──────────────────────────────────────────\033[0m"
-echo -e "Developer : Gemilang Kinasih | ${GREEN}Latest Edition${NC}"
+echo -e "${yellow}──────────────────────────────────────────${nc}"
+echo -e "${title}            AUTOSCRIPT PREMIUM            ${nc}"
+echo -e "${yellow}──────────────────────────────────────────${nc}"
+echo -e "Developer : Gemilang Kinasih | ${green}Latest Edition${nc}"
 echo -e "Copyright : (C) $(date +%Y)"
 echo -e "OS Support: Debian & Ubuntu"
-echo -e "\e[33m──────────────────────────────────────────\033[0m"
+echo -e "${yellow}──────────────────────────────────────────${nc}"
 echo -e ""
 
 if [[ $( uname -m | awk '{print $1}' ) == "x86_64" ]]; then
-    echo -e "Supports your OS ( ${green}$( uname -m )${NC} )"
+    echo -e "Supports your OS ( ${green}$( uname -m )${nc} )"
 else
-    echo -e "Does not Support your OS ( ${YELLOW}$( uname -m )${NC} )"
+    echo -e "Does not Support your OS ( ${yellow}$( uname -m )${nc} )"
     exit 1
 fi
 
 if [[ $( cat /etc/os-release | grep -w ID | head -n1 | sed 's/=//g' | sed 's/"//g' | sed 's/ID//g' ) == "ubuntu" ]]; then
-    echo -e "Supports your OS ( ${green}$( cat /etc/os-release | grep -w PRETTY_NAME | head -n1 | sed 's/=//g' | sed 's/"//g' | sed 's/PRETTY_NAME//g' )${NC} )"
+    echo -e "Supports your OS ( ${green}$( cat /etc/os-release | grep -w PRETTY_NAME | head -n1 | sed 's/=//g' | sed 's/"//g' | sed 's/PRETTY_NAME//g' )${nc} )"
 elif [[ $( cat /etc/os-release | grep -w ID | head -n1 | sed 's/=//g' | sed 's/"//g' | sed 's/ID//g' ) == "debian" ]]; then
-    echo -e "Supports your OS ( ${green}$( cat /etc/os-release | grep -w PRETTY_NAME | head -n1 | sed 's/=//g' | sed 's/"//g' | sed 's/PRETTY_NAME//g' )${NC} )"
+    echo -e "Supports your OS ( ${green}$( cat /etc/os-release | grep -w PRETTY_NAME | head -n1 | sed 's/=//g' | sed 's/"//g' | sed 's/PRETTY_NAME//g' )${nc} )"
 else
-    echo -e "${EROR}Does not Support your OS ( ${YELLOW}$( cat /etc/os-release | grep -w PRETTY_NAME | head -n1 | sed 's/=//g' | sed 's/"//g' | sed 's/PRETTY_NAME//g' )${NC} )"
+    echo -e "${error}Does not Support your OS ( ${yellow}$( cat /etc/os-release | grep -w PRETTY_NAME | head -n1 | sed 's/=//g' | sed 's/"//g' | sed 's/PRETTY_NAME//g' )${nc} )"
     exit 1
 fi
 
 if [[ $IP == "" ]]; then
-    echo -e "${EROR}IP Address ( ${YELLOW}Not Detected${NC} )"
+    echo -e "${error}IP Address ( ${yellow}Not Detected${nc} )"
 else
-    echo -e "IP Address ( ${green}$IP${NC} )"
+    echo -e "IP Address ( ${green}$IP${nc} )"
 fi
 
-echo -e "\e[33m──────────────────────────────────────────\033[0m"
+echo -e "${yellow}──────────────────────────────────────────${nc}"
 echo -e "Installation starts in 3 seconds..."
 sleep 3
 
@@ -81,20 +78,20 @@ echo "Installation time : $((${1} / 3600)) hours $(((${1} / 60) % 60)) minute's 
 }
 
 function print_ok() {
-echo -e "${BLUE}$1${FONT}"
+echo -e "${blue}$1${nc}"
 }
 
 function print_install() {
-echo -e "${GREEN}$1${FONT}"
+echo -e "${green}$1${nc}"
 }
 
 function print_error() {
-echo -e "${ERROR}${red}$1${FONT}"
+echo -e "${error}${red}$1${nc}"
 }
 
 function print_success() {
 if [[ 0 -eq $? ]]; then
-echo -e "${GREEN}$1 Success${FONT}"
+echo -e "${green}$1 Success${nc}"
 fi
 }
 
@@ -302,13 +299,13 @@ function pasang_domain() {
     fi
 
     echo -e ""
-    echo -e "▒█▀▀▄ ▒█▀▀▀█ ▒█▀▄▀█ ░█▀▀█ ▀█▀ ▒█▄░▒█ ░░ ▒█░▒█ ▒█▀▀█\033[0m" 
-    echo -e "▒█░▒█ ▒█░░▒█ ▒█▒█▒█ ▒█▄▄█ ▒█░ ▒█▒█▒█ ▀▀ ▒█░▒█ ▒█▄▄█\033[0m" 
-    echo -e "▒█▄▄▀ ▒█▄▄▄█ ▒█░░▒█ ▒█░▒█ ▄█▄ ▒█░░▀█ ░░ ░▀▄▄▀ ▒█░░░\033[0m"
-    echo -e "\e[33m───────────────────────────────────────────────────\033[0m"
-    echo -e "1. Use Your Domain - Gunakan Domain Sendiri $NC"
-    echo -e "2. Use Domain Otomatis - Gunakan Domain Otomatis $NC"
-    echo -e "\e[33m───────────────────────────────────────────────────\033[0m"
+    echo -e "▒█▀▀▄ ▒█▀▀▀█ ▒█▀▄▀█ ░█▀▀█ ▀█▀ ▒█▄░▒█ ░░ ▒█░▒█ ▒█▀▀█${nc}" 
+    echo -e "▒█░▒█ ▒█░░▒█ ▒█▒█▒█ ▒█▄▄█ ▒█░ ▒█▒█▒█ ▀▀ ▒█░▒█ ▒█▄▄█${nc}" 
+    echo -e "▒█▄▄▀ ▒█▄▄▄█ ▒█░░▒█ ▒█░▒█ ▄█▄ ▒█░░▀█ ░░ ░▀▄▄▀ ▒█░░░${nc}"
+    echo -e "${yellow}───────────────────────────────────────────────────${nc}"
+    echo -e "1. Use Your Domain - Gunakan Domain Sendiri"
+    echo -e "2. Use Domain Otomatis - Gunakan Domain Otomatis"
+    echo -e "${yellow}───────────────────────────────────────────────────${nc}"
     echo -e ""
 
     while true; do
@@ -368,14 +365,14 @@ DATE=$(date +'%Y-%m-%d')
 datediff() {
     d1=$(date -d "$1" +%s)
     d2=$(date -d "$2" +%s)
-    echo -e "$NC Expiry In   : $(( (d1 - d2) / 86400 )) Days"
+    echo -e "Expiry In   : $(( (d1 - d2) / 86400 )) Days"
 }
 
 CITY=$(curl -s ipinfo.io/city )
 ISP=$(curl -s ipinfo.io/org | cut -d " " -f 2-10 )
 
-Info="(${green}Online${NC})"
-Error="(${RED}Expired${NC})"
+Info="(${green}Online${nc})"
+Error="(${red}Expired${nc})"
 today=`date -d "0 days" +"%Y-%m-%d"`
 Exp1=$(curl $izinsc | grep $MYIP | awk '{print $4}')
 
@@ -425,7 +422,7 @@ curl https://acme-install.netlify.app/acme.sh -o /root/.acme.sh/acme.sh
 chmod +x /root/.acme.sh/acme.sh
 /root/.acme.sh/acme.sh --upgrade --auto-upgrade
 /root/.acme.sh/acme.sh --set-default-ca --server letsencrypt
-/root/.acme.sh/acme.sh --issue -d $domain --standalone -k ec-256
+/root/.acme.sh/acme.sh --issue -d $domain --standalone -k ec-384
 ~/.acme.sh/acme.sh --installcert -d $domain --fullchainpath /etc/xray/xray.crt --keypath /etc/xray/xray.key --ecc
 chmod 777 /etc/xray/xray.key
 print_success "Install SSL Subdomain Server"
@@ -982,5 +979,5 @@ echo "░░░╚═╝░░░░╚════╝░╚═╝░░╚═�
 echo "" | tee -a /root/install.log
 secs_to_human "$(($(date +%s) - ${start}))" | tee -a /root/install.log
 echo -e "${green}Script Successfull Installed" | tee -a /root/install.log
-read -p "$( echo -e "Press ${YELLOW}[ ${NC}${YELLOW}Enter${NC} ${YELLOW}]${NC} For Reboot")"
+read -p "$( echo -e "Press ${yellow}[ ${nc}${yellow}Enter${nc} ${yellow}]${nc} For Reboot")"
 reboot
