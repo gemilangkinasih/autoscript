@@ -1,58 +1,51 @@
 #!/bin/bash
-# ████████╗░█████╗░██╗░░██╗░███████╗██╗░░░██╗██████╗░███╗░░██╗
-# ╚══██╔══╝██╔══██╗██║░██╔╝██╔════╝██║░░░██║██╔══██╗████╗░██║
-# ░░░██║░░░██║░░██║█████═╝░█████╗░░██║░░░██║██████╔╝██╔██╗██║
-# ░░░██║░░░██║░░██║██╔═██╗░██╔══╝░░██║░░░██║██╔═══╝░██║╚████║
-# ░░░██║░░░╚█████╔╝██║░╚██╗███████╗╚██████╔╝██║░░░░░██║░╚███║
-# ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝╚══════╝░╚═════╝░╚═╝░░░░░╚═╝░░╚══╝
-# ============================================================================
-#  memberssh — LIST MEMBER SSH & OPENVPN
-#  Tampilan kotak bergradasi, kolom lurus (pakai tabel tema SC).
-# ============================================================================
+# ████████╗░█████╗░██╗░░██╗░█████╗░██╗░░░██╗██████╗░███╗░░██╗
+# ╚══██╔══╝██╔══██╗██║░██╔╝██╔══██╗██║░░░██║██╔══██╗████╗░██║
+# ░░░██║░░░██║░░██║█████═╝░██║░░██║╚██╗░██╔╝██████╔╝██╔██╗██║
+# ░░░██║░░░██║░░██║██╔═██╗░██║░░██║░╚████╔╝░██╔═══╝░██║╚████║
+# ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
+# ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
 
-if [ -r /etc/sc-1forcr/tema.sh ]; then
-  . /etc/sc-1forcr/tema.sh
-fi
-
-ui_init
 clear
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
+echo -e "\E[40;1;37m         LIST MEMBER SSH & OPENVPN        \E[0m"
+echo -e "\e[33m──────────────────────────────────────────\033[0m"      
+echo -e "\E[40;1;37mUSERNAME          EXP DATE          STATUS\E[0m"
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 
-sc_banner "LIST MEMBER SSH & OPENVPN"
-sc_menu_open
-sc_tbl_head "USERNAME" "EXP DATE" "STATUS"
+# Membaca dan mengurutkan data dari /etc/passwd
+sort -t: -k1,1 /etc/passwd | while read expired
+do
+    AKUN="$(echo $expired | cut -d: -f1)"
+    ID="$(echo $expired | grep -v nobody | cut -d: -f3)"
+    exp="$(chage -l $AKUN | grep "Account expires" | awk -F": " '{print $2}')"
+    exp_formatted=$(date -d "$exp" +%Y-%m-%d 2>/dev/null)
+    status="$(passwd -S $AKUN | awk '{print $2}' )"
+    
+    if [[ $ID -ge 1000 ]]; then
+        # Menghitung jumlah hari hingga kedaluwarsa
+        exp_date=$(date -d "$exp" +%s 2>/dev/null)
+        current_date=$(date +%s)
+        days_left=$(( (exp_date - current_date) / 86400 ))
 
-# data: semua user SSH (UID >= 1000, bukan nobody)
-JUMLAH=0
-while IFS=: read -r _u _p _uid _rest; do
-  [ "$_uid" -ge 1000 ] 2>/dev/null || continue
-  [ "$_u" = "nobody" ] && continue
-  JUMLAH=$((JUMLAH + 1))
-  exp="$(chage -l "$_u" 2>/dev/null | grep 'Account expires' | awk -F': ' '{print $2}')"
-  exp_fmt="$(date -d "$exp" +%Y-%m-%d 2>/dev/null)"
-  [ -z "$exp_fmt" ] && exp_fmt="-"
-  st="$(passwd -S "$_u" 2>/dev/null | awk '{print $2}')"
-  if [ "$st" = "L" ]; then
-    stxt="LOCKED"; scol="$UI_BAD"
-  else
-    stxt="UNLOCKED"; scol="$UI_OK"
-  fi
-  # warna merah kalau sudah/tarik expired
-  exp_ts="$(date -d "$exp" +%s 2>/dev/null || echo 0)"
-  now_ts="$(date +%s)"
-  days=$(( (exp_ts - now_ts) / 86400 ))
-  if [ "$exp_ts" -gt 0 ] 2>/dev/null && [ "$days" -le 0 ]; then
-    scol="$UI_BAD"
-  fi
-  sc_tbl_row "$_u" "$exp_fmt" "$stxt" "$scol"
-done < /etc/passwd
-sc_menu_close
+        if [[ $days_left -le -0 ]]; then
+            color="\e[31m" # Merah
+        else
+            color="\e[0m"  # Default
+        fi
 
-printf '\n'
-sc_menu_open
-g_box 0 "$SC_W" "${UI_LABEL}TOTAL MEMBER SSH & OPENVPN${UI_NC}${UI_MUTED} : ${UI_NC}${UI_VAL}${JUMLAH} user${UI_NC}"
-sc_menu_close
+        if [[ "$status" = "L" ]]; then
+            printf "${color}%-15s %2s %-15s %2s \e[0m\n" "$AKUN " " $exp_formatted      " "LOCKED"
+        else
+            printf "${color}%-15s %2s %-15s %2s \e[0m\n" "$AKUN " " $exp_formatted      " "UNLOCKED"
+        fi
+    fi
+done
 
-printf '\n'
-read -n 1 -s -r -p " Press any key to back"
-echo
+JUMLAH="$(awk -F: '$3 >= 1000 && $1 != "nobody" {print $1}' /etc/passwd | wc -l)"
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
+echo -e "\E[1;37mTOTAL MEMBER SSH & OPENVPN : $JUMLAH USER\E[0m"
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
+echo -e ""
+read -n 1 -s -r -p "Press any key to back"
 m-sshws

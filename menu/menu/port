@@ -6,11 +6,6 @@
 # ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
 # ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
 
-# --- tema SC (kotak bergradasi) ---
-if [ -r /etc/sc-1forcr/tema.sh ]; then
-  . /etc/sc-1forcr/tema.sh
-fi
-
 RED="\033[31m"
 YELLOW="\033[33m"
 NC='\e[0m'
@@ -21,7 +16,9 @@ ORANGE='\033[33m'
 BGWHITE='\e[0;100;37m'
 
 clear
-if type sc_banner >/dev/null 2>&1; then sc_banner "INFO MULTI PORT SERVER SYSTEM"; fi
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
+echo -e "\E[40;1;37m       INFO MULTI PORT SERVER SYSTEM      \E[0m"
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 echo -e "Open SSH               : 443, 80 , 22   "
 echo -e "Dropbear               : 443, 109, 143  "
 echo -e "Dropbear Websocket     : 443, 109       "
@@ -47,7 +44,7 @@ echo -e "XRAY Vless gRPC        : 443            "
 echo -e "XRAY Trojan gRPC       : 443            "
 echo -e "XRAY Trojan WS         : 443            "
 echo -e "BadVPN                 : 7100,7200,7300 "
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 echo ""
 read -n 1 -s -r -p "Press Any Key To Back On Menu"
 menu

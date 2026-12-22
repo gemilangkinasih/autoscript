@@ -6,11 +6,6 @@
 # ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
 # ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
 
-# --- tema SC (kotak bergradasi) ---
-if [ -r /etc/sc-1forcr/tema.sh ]; then
-  . /etc/sc-1forcr/tema.sh
-fi
-
 CHATID=$(grep -E "^#bot# " "/etc/bot/.bot.db" | cut -d ' ' -f 3)
 KEY=$(grep -E "^#bot# " "/etc/bot/.bot.db" | cut -d ' ' -f 2)
 TIME="10"
@@ -38,11 +33,13 @@ curl -s --max-time $TIME -d "chat_id=$CHATID&disable_web_page_preview=1&text=$TE
 }
 
 clear
-if type sc_banner >/dev/null 2>&1; then sc_banner "MENU"; fi
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "▒█▀▀█ ▒█▀▀▀ ▒█▀▀▀█ ▀▀█▀▀ ▒█▀▀▀█ ▒█▀▀█ ▒█▀▀▀\033[0m" 
+echo -e "▒█▄▄▀ ▒█▀▀▀ ░▀▀▀▄▄ ░▒█░░ ▒█░░▒█ ▒█▄▄▀ ▒█▀▀▀\033[0m" 
+echo -e "▒█░▒█ ▒█▄▄▄ ▒█▄▄▄█ ░▒█░░ ▒█▄▄▄█ ▒█░▒█ ▒█▄▄▄\033[0m"
+echo -e "\e[33m───────────────────────────────────────────\033[0m"
 echo -e "Please Enter A Backup Link"
 read -rp "Link File : " -e url
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "\e[33m───────────────────────────────────────────\033[0m"
 cd /root
 rm -rf /root/backup
 wget -O backup.zip "$url"
@@ -79,11 +76,13 @@ rm -rf /root/backup
 rm -f backup.zip
 
 clear
-if type sc_banner >/dev/null 2>&1; then sc_banner "RESTORE VPS SERVER SUCCESS"; fi
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
+echo -e "\E[40;1;37m        RESTORE VPS SERVER SUCCESS        \E[0m"
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 echo -e "Subdomain vps : $domain"
 echo -e "IP Server vps : $IP"
 echo -e "Date Restoree : $date"
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 echo -e ""
 read -n 1 -s -r -p "Press any key to back"
 menu

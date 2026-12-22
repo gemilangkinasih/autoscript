@@ -6,11 +6,6 @@
 # ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
 # ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
 
-# --- tema SC (kotak bergradasi) ---
-if [ -r /etc/sc-1forcr/tema.sh ]; then
-  . /etc/sc-1forcr/tema.sh
-fi
-
 BICyan='\033[1;96m'       # Cyan
 BIWhite='\033[1;97m'      # White
 UWhite='\033[4;37m'       # White
@@ -35,9 +30,11 @@ domain=$(cat /etc/xray/domain)
 
 clear
 user=Trial-VM`</dev/urandom tr -dc 0-9 | head -c3`
-if type sc_banner >/dev/null 2>&1; then sc_banner "CREATE TRIAL V2RAY VLESS"; fi
+echo -e "${BIYellow}───────────────────────────────────${NC}"
+echo -e "${BGWHITE}      CREATE TRIAL V2RAY VLESS     ${NC}"
+echo -e "${BIYellow}───────────────────────────────────${NC}"
 read -p "Set Menit : " pup
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "${BIYellow}───────────────────────────────────${NC}"
 
 generateRandomString() {
     # Generate string acak menggunakan /dev/urandom
@@ -154,12 +151,12 @@ echo "tunnel vless ${user}" | at now + $pup minutes &> /dev/null
 systemctl restart xray > /dev/null 2>&1
 
 clear
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "${BIYellow}───────────────────────────────────${NC}"
 echo -e "${NC}Status Trial VLESS Success${NC}"
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "${BIYellow}───────────────────────────────────${NC}"
 echo -e "${NC}✧ ISP   : $ISP${NC}"
 echo -e "${NC}✧ City  : $CITY${NC}"
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "${BIYellow}───────────────────────────────────${NC}"
 echo -e "${NC}✧ Host  : $domain${NC}"
 echo -e "${NC}✧ IP    : $MYIP${NC}"
 echo -e "${NC}✧ User  : $user${NC}"
@@ -168,17 +165,17 @@ echo -e "${NC}✧ Max   : $iplimit IP${NC}"
 echo -e "${NC}✧ Quota : $Quota GB${NC}"
 echo -e "${NC}✧ Port  : 443, 80${NC}"
 echo -e "${NC}✧ Path  : /vless${NC}"
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "${BIYellow}───────────────────────────────────${NC}"
 echo -e "${NC}✧ TLS   : $vlesslink1${NC}"
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "${BIYellow}───────────────────────────────────${NC}"
 echo -e "${NC}✧ nTLS  : $vlesslink2${NC}"
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "${BIYellow}───────────────────────────────────${NC}"
 echo -e "${NC}✧ Grpc  : $vlesslink3${NC}"
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "${BIYellow}───────────────────────────────────${NC}"
 echo -e "${NC}✧ Doc   : https://${domain}:81/vless-$user.txt${NC}"
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "${BIYellow}───────────────────────────────────${NC}"
 echo -e "${NC}✧ Exp   : $pup Menit${NC}"
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "${BIYellow}───────────────────────────────────${NC}"
 echo -e ""
 read -n 1 -s -r -p "Press any key to back"
 m-vless

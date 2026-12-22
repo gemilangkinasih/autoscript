@@ -6,11 +6,6 @@
 # ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
 # ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
 
-# --- tema SC (kotak bergradasi) ---
-if [ -r /etc/sc-1forcr/tema.sh ]; then
-  . /etc/sc-1forcr/tema.sh
-fi
-
 RED="\033[31m"
 YELLOW="\033[33m"
 NC='\e[0m'
@@ -22,14 +17,16 @@ BGWHITE='\e[0;100;37m'
 
 clear
 echo -e ""
-if type sc_banner >/dev/null 2>&1; then sc_banner "MENU"; fi
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "▀▀█▀▀ ▒█▀▀▀ ▒█░░░ ▒█▀▀▀ ▒█▀▀█ ▒█▀▀▀█ ▀▀█▀▀\033[0m" 
+echo -e "░▒█░░ ▒█▀▀▀ ▒█░░░ ▒█▀▀▀ ▒█▀▀▄ ▒█░░▒█ ░▒█░░\033[0m" 
+echo -e "░▒█░░ ▒█▄▄▄ ▒█▄▄█ ▒█▄▄▄ ▒█▄▄█ ▒█▄▄▄█ ░▒█░░\033[0m"
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 echo "Pergi ke @BotFather dan type /newbot untuk membuat bot baru"
 echo "Pergi ke @MissRose_bot dan type /id untuk mendapatkan ID telegram"
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 read -p "Input bot Token : " bottoken
 read -p "Input admin ID  : " admin
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 clear
 
 if [[ ${c} != "0" ]]; then
@@ -41,9 +38,11 @@ if [[ "${DATADB}" != '' ]]; then
 fi
 echo "#bot# ${bottoken} ${admin}" >>/etc/bot/.bot.db
 
-if type sc_banner >/dev/null 2>&1; then sc_banner "SET UP BOT TELEGRAM NOTIF SUCCESS"; fi
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
+echo -e "\E[40;1;37m     SET UP BOT TELEGRAM NOTIF SUCCESS    \E[0m"
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 echo "Input Bot Token : $bottoken"
 echo "Input admin ID  : $admin"
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 read -n 1 -s -r -p "Press [ Enter ] to back menu"
 menu

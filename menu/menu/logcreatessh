@@ -7,20 +7,18 @@
 # ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
 
 # Pewarna hidup
-# --- tema SC (kotak bergradasi) ---
-if [ -r /etc/sc-1forcr/tema.sh ]; then
-  . /etc/sc-1forcr/tema.sh
-fi
-
 red='\e[1;31m'
 green="\033[1;97m"
 blue="\033[1;96m"
 NC='\e[0m'
 clear
 
-if type sc_banner >/dev/null 2>&1; then sc_banner "LIST MEMBER SSH & OPENVPN"; fi 
-if type sc_menu_open >/dev/null 2>&1; then sc_menu_open; fi
-if type sc_tbl_head_num >/dev/null 2>&1; then sc_tbl_head_num; fi
+echo -e "\e[33m──────────────────────────────────────────────\033[0m"
+echo -e "\E[40;1;37m           LIST MEMBER SSH & OPENVPN          \E[0m"
+echo -e "\e[33m──────────────────────────────────────────────\033[0m" 
+echo -e "\E[40;1;37mNO.   USERNAME         EXP DATE         STATUS\E[0m"
+echo -e "\e[33m──────────────────────────────────────────────\033[0m"
+
 # Initialize a counter
 counter=1
 # Initialize an array to store the account names for later reference
@@ -48,9 +46,9 @@ do
         fi
 
         if [[ "$status" = "L" ]]; then
-            sc_tbl_row_num "$counter" "$AKUN" "$exp_formatted" "LOCKED" "$UI_BAD"
+            printf "${color}%-5s %-15s %-15s %-15s %2s \e[0m\n" "$counter" "$AKUN" "$exp_formatted" "LOCKED"
         else
-            sc_tbl_row_num "$counter" "$AKUN" "$exp_formatted" "UNLOCKED" "$UI_VAL"
+            printf "${color}%-5s %-15s %-15s %-15s %2s \e[0m\n" "$counter" "$AKUN" "$exp_formatted" "UNLOCKED"
         fi
 
         # Store the account name in the array for later use
@@ -59,9 +57,10 @@ do
         ((counter++))  # Increment counter after each account
     fi
 done < /etc/passwd
-if type sc_menu_close >/dev/null 2>&1; then sc_menu_close; fi
 
-if type sc_banner >/dev/null 2>&1; then sc_banner "MASUKKAN NOMOR ACCOUNT SSH"; fi
+echo -e "\e[33m──────────────────────────────────────────────\033[0m"
+echo -e "\E[40;1;37m         MASUKKAN NOMOR ACCOUNT SSH           \E[0m"
+echo -e "\e[33m──────────────────────────────────────────────\033[0m"
 read -p "Input Number of Account: " number
 
 if [[ -z "$number" ]]; then

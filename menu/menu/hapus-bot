@@ -6,11 +6,6 @@
 # ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
 # ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
 
-# --- tema SC (kotak bergradasi) ---
-if [ -r /etc/sc-1forcr/tema.sh ]; then
-  . /etc/sc-1forcr/tema.sh
-fi
-
 dateFromServer=$(curl -v --insecure --silent https://google.com/ 2>&1 | grep Date | sed -e 's/< Date: //')
 biji=`date +"%Y-%m-%d" -d "$dateFromServer"`
 red() { echo -e "\\033[32;1m${*}\\033[0m"; }
@@ -62,11 +57,13 @@ res1() {
 }
 netfilter-persistent
 clear
-if type sc_banner >/dev/null 2>&1; then sc_banner "DELETE PANEL TELEGRAM BOT SUCCESS"; fi
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
+echo -e "\E[40;1;37m     DELETE PANEL TELEGRAM BOT SUCCESS    \E[0m"
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 echo -e ""
 echo -e "\033[1;91mHapus bot service\033[1;37m"
 fun_bar 'res1'
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 echo -e ""
 read -n 1 -s -r -p "Press [ Enter ] to back on menu"
 menu

@@ -6,11 +6,6 @@
 # ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
 # ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
 
-# --- tema SC (kotak bergradasi) ---
-if [ -r /etc/sc-1forcr/tema.sh ]; then
-  . /etc/sc-1forcr/tema.sh
-fi
-
 BICyan='\033[1;96m'       # Cyan
 BIWhite='\033[1;97m'      # White
 UWhite='\033[4;37m'       # White
@@ -49,20 +44,20 @@ checking_sc() {
 checking_sc
 
 clear
-if type sc_banner >/dev/null 2>&1; then sc_banner "MENU SSH & OPENVPN"; fi
+echo -e "${BICyan} ┌──────────────────────────────────────────────┐${NC}"
+echo -e "${BIWhite}     ${UWhite}MENU SSH & OPENVPN${NC}"
 echo -e ""
-if type sc_menu_open >/dev/null 2>&1; then sc_menu_open; fi
-if type sc_line >/dev/null 2>&1; then sc_line 01 "CREATE"; else echo "  [01] CREATE"; fi
-if type sc_line >/dev/null 2>&1; then sc_line 02 "TRIAL"; else echo "  [02] TRIAL"; fi
-if type sc_line >/dev/null 2>&1; then sc_line 03 "RENEW"; else echo "  [03] RENEW"; fi
-if type sc_line >/dev/null 2>&1; then sc_line 04 "LIST MEMBER"; else echo "  [04] LIST MEMBER"; fi
-if type sc_line >/dev/null 2>&1; then sc_line 05 "LOCK"; else echo "  [05] LOCK"; fi
-if type sc_line >/dev/null 2>&1; then sc_line 06 "UNLOCK"; else echo "  [06] UNLOCK"; fi
-if type sc_line >/dev/null 2>&1; then sc_line 07 "CHECK LOGIN"; else echo "  [07] CHECK LOGIN"; fi
-if type sc_line >/dev/null 2>&1; then sc_line 08 "CHECK MULTOLOGIN"; else echo "  [08] CHECK MULTOLOGIN"; fi
-if type sc_line >/dev/null 2>&1; then sc_line 09 "LOG CREATE"; else echo "  [09] LOG CREATE"; fi
-if type sc_line >/dev/null 2>&1; then sc_line 10 "DELETE"; else echo "  [10] DELETE"; fi
-if type sc_menu_close >/dev/null 2>&1; then sc_menu_close; fi
+echo -e "${BICyan}     [${BIWhite}01${BICyan}] CREATE${NC}"
+echo -e "${BICyan}     [${BIWhite}02${BICyan}] TRIAL${NC}"
+echo -e "${BICyan}     [${BIWhite}03${BICyan}] RENEW${NC}"
+echo -e "${BICyan}     [${BIWhite}04${BICyan}] LIST MEMBER${NC}"
+echo -e "${BICyan}     [${BIWhite}05${BICyan}] LOCK${NC}"
+echo -e "${BICyan}     [${BIWhite}06${BICyan}] UNLOCK${NC}"
+echo -e "${BICyan}     [${BIWhite}07${BICyan}] CHECK LOGIN${NC}"
+echo -e "${BICyan}     [${BIWhite}08${BICyan}] CHECK MULTOLOGIN${NC}"
+echo -e "${BICyan}     [${BIWhite}09${BICyan}] LOG CREATE${NC}"
+echo -e "${BICyan}     [${BIWhite}10${BICyan}] DELETE${NC}"
+echo -e "${BICyan} └─────────────────────────────────────────────┘${NC}"
 echo -e "${BIYellow}     Press x or [ Ctrl+C ] • To-${BIWhite}Exit${NC}"
 echo -e ""
 read -p " Select From Options ➤ " menu

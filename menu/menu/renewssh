@@ -6,11 +6,6 @@
 # ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
 # ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
 
-# --- tema SC (kotak bergradasi) ---
-if [ -r /etc/sc-1forcr/tema.sh ]; then
-  . /etc/sc-1forcr/tema.sh
-fi
-
 RED='\033[0;31m'
 red='\e[1;31m'
 NC='\033[0m'
@@ -22,9 +17,12 @@ CYAN='\033[0;36m'
 LIGHT='\033[0;37m'
 
 clear
-if type sc_banner >/dev/null 2>&1; then sc_banner "LIST MEMBER SSH & OPENVPN"; fi 
-if type sc_menu_open >/dev/null 2>&1; then sc_menu_open; fi
-if type sc_tbl_head_num >/dev/null 2>&1; then sc_tbl_head_num; fi
+echo -e "\e[33m──────────────────────────────────────────────\033[0m"
+echo -e "\E[40;1;37m           LIST MEMBER SSH & OPENVPN          \E[0m"
+echo -e "\e[33m──────────────────────────────────────────────\033[0m" 
+echo -e "\E[40;1;37mNO.   USERNAME         EXP DATE         STATUS\E[0m"
+echo -e "\e[33m──────────────────────────────────────────────\033[0m"
+
 # Initialize a counter
 counter=1
 # Initialize an array to store the account names for later reference
@@ -52,9 +50,9 @@ do
         fi
 
         if [[ "$status" = "L" ]]; then
-            sc_tbl_row_num "$counter" "$AKUN" "$exp_formatted" "LOCKED" "$UI_BAD"
+            printf "${color}%-5s %-15s %-15s %-15s %2s \e[0m\n" "$counter" "$AKUN" "$exp_formatted" "LOCKED"
         else
-            sc_tbl_row_num "$counter" "$AKUN" "$exp_formatted" "UNLOCKED" "$UI_VAL"
+            printf "${color}%-5s %-15s %-15s %-15s %2s \e[0m\n" "$counter" "$AKUN" "$exp_formatted" "UNLOCKED"
         fi
 
         # Store the account name in the array for later use
@@ -63,9 +61,10 @@ do
         ((counter++))  # Increment counter after each account
     fi
 done < /etc/passwd
-if type sc_menu_close >/dev/null 2>&1; then sc_menu_close; fi
 
-if type sc_banner >/dev/null 2>&1; then sc_banner "MASUKKAN NOMOR ACCOUNT SSH"; fi
+echo -e "\e[33m──────────────────────────────────────────────\033[0m"
+echo -e "\E[40;1;37m         MASUKKAN NOMOR ACCOUNT SSH           \E[0m"
+echo -e "\e[33m──────────────────────────────────────────────\033[0m"
 read -p "Input Number of Account: " number
 
 # Get the username based on the selected number from the array
@@ -117,13 +116,15 @@ echo -e "$Pass\n$Pass\n"| passwd $selected_account &> /dev/null
 sed -i "/### $selected_account/c\### $selected_account $Expirationx $Pass" /etc/ssh/.ssh.db
 
 clear
-if type sc_banner >/dev/null 2>&1; then sc_banner "RENEW SSH OPENVPN ACCOUNT SUCCESS"; fi
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
+echo -e "\E[40;1;37m     RENEW SSH OPENVPN ACCOUNT SUCCESS    \E[0m"
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 echo -e ""
 echo -e "${NC}Username   : $selected_account"
 echo -e "${NC}Days Added : $Days Days"
 echo -e "${NC}Expired on : $Expiration_Display"
 echo -e ""
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 echo -e ""
 read -n 1 -s -r -p "Press any key to back"
 m-sshws

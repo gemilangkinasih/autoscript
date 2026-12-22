@@ -6,11 +6,6 @@
 # ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
 # ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
 
-# --- tema SC (kotak bergradasi) ---
-if [ -r /etc/sc-1forcr/tema.sh ]; then
-  . /etc/sc-1forcr/tema.sh
-fi
-
 RED='\033[0;31m'
 NC='\033[0m'
 GREEN='\033[0;32m'
@@ -40,7 +35,9 @@ email=$(cat /home/email)
 if [[ "$email" = "" ]]; then
 clear
 echo -e ""
-if type sc_banner >/dev/null 2>&1; then sc_banner "AUTO BACKUP EMAIL"; fi
+echo -e "▒█▀▀▀ ▒█▀▄▀█ ░█▀▀█ ▀█▀ ▒█░░░ ░░ ▒█▀▀▀█ ▒█▀▀▀ ▀▀█▀▀\033[0m" 
+echo -e "▒█▀▀▀ ▒█▒█▒█ ▒█▄▄█ ▒█░ ▒█░░░ ▀▀ ░▀▀▀▄▄ ▒█▀▀▀ ░▒█░░\033[0m" 
+echo -e "▒█▄▄▄ ▒█░░▒█ ▒█░▒█ ▄█▄ ▒█▄▄█ ░░ ▒█▄▄▄█ ▒█▄▄▄ ░▒█░░\033[0m"
 echo -e "\e[33m──────────────────────────────────────────────────\033[0m"
 echo -e "Enter Email To Receive Backup"
 read -rp "Input Your Email : " -e email
@@ -78,7 +75,9 @@ exit 0
 function gantipenerima() {
 clear
 echo -e ""
-if type sc_banner >/dev/null 2>&1; then sc_banner "AUTO BACKUP EMAIL"; fi
+echo -e "▒█▀▀▀ ▒█▀▄▀█ ░█▀▀█ ▀█▀ ▒█░░░ ░░ ▒█▀▀▀█ ▒█▀▀▀ ▀▀█▀▀\033[0m" 
+echo -e "▒█▀▀▀ ▒█▒█▒█ ▒█▄▄█ ▒█░ ▒█░░░ ▀▀ ░▀▀▀▄▄ ▒█▀▀▀ ░▒█░░\033[0m" 
+echo -e "▒█▄▄▄ ▒█░░▒█ ▒█░▒█ ▄█▄ ▒█▄▄█ ░░ ▒█▄▄▄█ ▒█▄▄▄ ░▒█░░\033[0m"
 echo -e "\e[33m──────────────────────────────────────────────────\033[0m"
 echo -e "Enter Email To Receive Backup"
 read -rp "Input Your Email : " -e email
@@ -92,7 +91,9 @@ EOF
 function gantipengirim() {
 clear
 echo -e ""
-if type sc_banner >/dev/null 2>&1; then sc_banner "AUTO BACKUP BOT"; fi
+echo -e "▒█▀▀▀ ▒█▀▄▀█ ░█▀▀█ ▀█▀ ▒█░░░ ░░ ▒█▀▀▀█ ▒█▀▀▀ ▀▀█▀▀\033[0m" 
+echo -e "▒█▀▀▀ ▒█▒█▒█ ▒█▄▄█ ▒█░ ▒█░░░ ▀▀ ░▀▀▀▄▄ ▒█▀▀▀ ░▒█░░\033[0m" 
+echo -e "▒█▄▄▄ ▒█░░▒█ ▒█░▒█ ▄█▄ ▒█▄▄█ ░░ ▒█▄▄▄█ ▒█▄▄▄ ░▒█░░\033[0m"
 echo -e "\e[33m──────────────────────────────────────────────────\033[0m"
 echo -e "Enter Email To send Backup"
 read -rp "Input Your Email : " -e email
@@ -123,6 +124,9 @@ start
 fi
 email=$(cat /home/email)
 echo -e "
+▒█▀▀█ ░█▀▀█ ▒█▀▀█ ▒█░▄▀ ▒█░▒█ ▒█▀▀█ 
+▒█▀▀▄ ▒█▄▄█ ▒█░░░ ▒█▀▄░ ▒█░▒█ ▒█▄▄█ 
+▒█▄▄█ ▒█░▒█ ▒█▄▄█ ▒█░▒█ ░▀▄▄▀ ▒█░░░
 ────────────────────────────────
 Test Backup Vps Server Success
 ────────────────────────────────
@@ -137,24 +141,16 @@ autobackup
 }
 
 clear
-if type sc_banner >/dev/null 2>&1; then sc_banner "SET UP AUTOBACKUP SERVER"; fi
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
+echo -e "\E[40;1;37m          SET UP AUTOBACKUP SERVER        \E[0m"
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 echo -e "  Set-AutoBackup Data $sts"
 echo -e ""
-if type sc_line >/dev/null 2>&1; then
-  sc_menu_open
-  sc_line 01 "Start Autobackup"
-  sc_line 02 "Stopp Autobackup"
-  sc_line 03 "Ganti Email Penerima"
-  sc_line 04 "Ganti Email Pengirim"
-  sc_line 05 "Test Backup Send Email"
-  sc_menu_close
-else
-  echo "  [01] Start Autobackup"
-  echo "  [02] Stopp Autobackup"
-  echo "  [03] Ganti Email Penerima"
-  echo "  [04] Ganti Email Pengirim"
-  echo "  [05] Test Backup Send Email"
-fi
+echo -e "  [01] Start Autobackup"
+echo -e "  [02] Stopp Autobackup"
+echo -e "  [03] Ganti Email Penerima"
+echo -e "  [04] Ganti Email Pengirim"
+echo -e "  [05] Test Backup Send Email"
 echo -e "\e[33m──────────────────────────────────────────\033[0m"
 read -rp "Please Enter The Correct Number : " -e num
 case $num in

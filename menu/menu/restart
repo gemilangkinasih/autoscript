@@ -6,11 +6,6 @@
 # ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
 # ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
 
-# --- tema SC (kotak bergradasi) ---
-if [ -r /etc/sc-1forcr/tema.sh ]; then
-  . /etc/sc-1forcr/tema.sh
-fi
-
 clear
 
 res1() {
@@ -147,41 +142,25 @@ res13() {
     reset
 }
 clear
-if type sc_banner >/dev/null 2>&1; then sc_banner "MENU RESTART ALL SERVICE SERVER"; fi
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
+echo -e "\E[40;1;37m      MENU RESTART ALL SERVICE SERVER     \E[0m"
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 echo -e ""
-if type sc_line >/dev/null 2>&1; then
-  sc_menu_open
-  sc_line 01 "Restart Service System Daemon"
-  sc_line 02 "Restart Service Nginx"
-  sc_line 03 "Restart Service Xray"
-  sc_line 04 "Restart Service RC-Local"
-  sc_line 05 "Restart Service Dropbear"
-  sc_line 06 "Restart Service WS"
-  sc_line 07 "Restart Service OpenVPN"
-  sc_line 08 "Restart Service Cron"
-  sc_line 09 "Restart Service HAProxy"
-  sc_line 10 "Restart Service Netfilter-Persistent"
-  sc_line 11 "Restart Service BadVPN"
-  sc_line 12 "Restart Service UDP-Custom"
-  sc_line 13 "Restart Service All"
-  sc_menu_close
-else
-  echo "  [01] Restart Service System Daemon"
-  echo "  [02] Restart Service Nginx"
-  echo "  [03] Restart Service Xray"
-  echo "  [04] Restart Service RC-Local"
-  echo "  [05] Restart Service Dropbear"
-  echo "  [06] Restart Service WS"
-  echo "  [07] Restart Service OpenVPN"
-  echo "  [08] Restart Service Cron"
-  echo "  [09] Restart Service HAProxy"
-  echo "  [10] Restart Service Netfilter-Persistent"
-  echo "  [11] Restart Service BadVPN"
-  echo "  [12] Restart Service UDP-Custom"
-  echo "  [13] Restart Service All"
-fi
+echo -e "  [\033[1;96m01\E[0m] Restart Service System Daemon"
+echo -e "  [\033[1;96m02\E[0m] Restart Service Nginx"
+echo -e "  [\033[1;96m03\E[0m] Restart Service Xray"
+echo -e "  [\033[1;96m04\E[0m] Restart Service RC-Local"
+echo -e "  [\033[1;96m05\E[0m] Restart Service Dropbear"
+echo -e "  [\033[1;96m06\E[0m] Restart Service WS"
+echo -e "  [\033[1;96m07\E[0m] Restart Service OpenVPN"
+echo -e "  [\033[1;96m08\E[0m] Restart Service Cron"
+echo -e "  [\033[1;96m09\E[0m] Restart Service HAProxy"
+echo -e "  [\033[1;96m10\E[0m] Restart Service Netfilter-Persistent"
+echo -e "  [\033[1;96m11\E[0m] Restart Service BadVPN"
+echo -e "  [\033[1;96m12\E[0m] Restart Service UDP-Custom"
+echo -e "  [\033[1;96m13\E[0m] Restart Service All"
 echo -e ""
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 echo -e ""
 read -p "Select From Options ➤ " opt
 case $opt in

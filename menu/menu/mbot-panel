@@ -6,11 +6,6 @@
 # ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
 # ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
 
-# --- tema SC (kotak bergradasi) ---
-if [ -r /etc/sc-1forcr/tema.sh ]; then
-  . /etc/sc-1forcr/tema.sh
-fi
-
 RED="\033[31m"
 YELLOW="\033[33m"
 NC='\e[0m'
@@ -53,11 +48,13 @@ res1() {
 }
 netfilter-persistent
 clear
-if type sc_banner >/dev/null 2>&1; then sc_banner "RESTART PANEL TELEGRAM BOT SUCCESS"; fi
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
+echo -e "\E[40;1;37m    RESTART PANEL TELEGRAM BOT SUCCESS    \E[0m"
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 echo -e ""
 echo -e "\033[1;91mRestart Bot Service\033[1;37m"
 fun_bar 'res1'
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 echo -e ""
 read -n 1 -s -r -p "Press [ Enter ] To Back On Menu"
 mbot-panel
@@ -96,11 +93,13 @@ res1() {
 }
 netfilter-persistent
 clear
-if type sc_banner >/dev/null 2>&1; then sc_banner "STOP PANEL TELEGRAM BOT SUCCESS"; fi
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
+echo -e "\E[40;1;37m       STOP PANEL TELEGRAM BOT SUCCESS    \E[0m"
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 echo -e ""
 echo -e "\033[1;91mStop Bot Service\033[1;37m"
 fun_bar 'res1'
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 echo -e ""
 read -n 1 -s -r -p "Press [ Enter ] To Back On Menu"
 mbot-panel
@@ -123,25 +122,17 @@ echo -e "\e[32mloading...\e[0m"
 clear
 MYIP=$(wget -qO- ipinfo.io/ip);
 clear
-if type sc_banner >/dev/null 2>&1; then sc_banner "MENU SETTING PANEL TELEGRAM BOT"; fi
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
+echo -e "\E[40;1;37m      MENU SETTING PANEL TELEGRAM BOT     \E[0m"
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 echo -e "  Status Bot [${status_bot}]"
 echo -e ""
-if type sc_line >/dev/null 2>&1; then
-  sc_menu_open
-  sc_line 01 "Create Bot Telegram"
-  sc_line 02 "Delete Bot Telegram"
-  sc_line 03 "Stop Bot Panel"
-  sc_line 04 "Restart Bot Panel"
-  sc_line 05 "Delete Bot Notif"
-  sc_menu_close
-else
-  echo "  [01] Create Bot Telegram"
-  echo "  [02] Delete Bot Telegram"
-  echo "  [03] Stop Bot Panel"
-  echo "  [04] Restart Bot Panel"
-  echo "  [05] Delete Bot Notif"
-fi
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "  [01] Create Bot Telegram${NC}"
+echo -e "  [02] Delete Bot Telegram${NC}"
+echo -e "  [03] Stop Bot Panel${NC}"
+echo -e "  [04] Restart Bot Panel${NC}"
+echo -e "  [05] Delete Bot Notif${NC}"
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 echo -e ""
 read -p "Select From Options ➤ " opt
 

@@ -6,11 +6,6 @@
 # ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
 # ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
 
-# --- tema SC (kotak bergradasi) ---
-if [ -r /etc/sc-1forcr/tema.sh ]; then
-  . /etc/sc-1forcr/tema.sh
-fi
-
 red='\033[0;31m'
 green='\033[0;32m'
 yellow='\033[0;33m'
@@ -28,23 +23,21 @@ NC='\e[0m'
 
 clear
 
-if type sc_banner >/dev/null 2>&1; then sc_banner "MENU BACKUP"; fi
+echo -e "${green}░█▀▄▀█░█▀▀░█▀▀▄░█░▒█░░░█▀▀▄░█▀▀▄░█▀▄░█░▄░█░▒█░▄▀▀▄${NC}"
+echo -e "${green}░█░▀░█░█▀▀░█░▒█░█░▒█░░░█▀▀▄░█▄▄█░█░░░█▀▄░█░▒█░█▄▄█${NC}"
+echo -e "${green}░▀░░▒▀░▀▀▀░▀░░▀░░▀▀▀░░░▀▀▀▀░▀░░▀░▀▀▀░▀░▀░░▀▀▀░█░░░${NC}"
+echo -e "${ungu}──────────────────────────────────────────────────${NC}"
+echo -e ""
+echo -e "${BlueCyan}                    Menu Backup${NC}"
+echo -e "${BlueCyan}               T.me/Gemilangkinasih${NC}"
+echo -e "${ungu}──────────────────────────────────────────────────${NC}"
 echo ""
 echo -e "${BlueCyan}Pilih Nomor Menu : "
 echo ""
-if type sc_line >/dev/null 2>&1; then
-  sc_menu_open
-  sc_line 01 "BACKUP"
-  sc_line 02 "RESTORE"
-  sc_line 03 "LIMIT SPEED"
-  sc_line 04 "AUTOBACKUP"
-  sc_menu_close
-else
-  echo "1). Backup"
-  echo "2). Restore"
-  echo "3). Limit Speed"
-  echo "4). Autobackup"
-fi
+echo "1). Backup"
+echo "2). Restore"
+echo "3). Limit Speed"
+echo "4). Autobackup"
 echo ""
 echo -e "${ungu}──────────────────────────────────────────────────${NC}"
 echo -e ""

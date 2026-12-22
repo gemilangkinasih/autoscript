@@ -1,10 +1,5 @@
 #!/bin/bash
 
-# --- tema SC (kotak bergradasi) ---
-if [ -r /etc/sc-1forcr/tema.sh ]; then
-  . /etc/sc-1forcr/tema.sh
-fi
-
 RED="\033[31m"
 CYAN="\033[36m"
 GREEN='\033[0;32m'
@@ -14,7 +9,9 @@ clear
 
 function install_dropbear_2018() {
     clear
-    if type sc_banner >/dev/null 2>&1; then sc_banner "INSTALL DROPBEAR 2018"; fi
+    echo -e "${CYAN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
+    echo -e "\033[1;37m    • INSTALL DROPBEAR 2018 •       \033[0m"
+    echo -e "${CYAN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
     sleep 0.5
     echo -e "${GREEN}[Info]${NC} Removing Existing Dropbear Versions..."
     sudo apt-get remove -y dropbear > /dev/null 2>&1
@@ -86,7 +83,9 @@ END
 
 function install_dropbear_2019() {
     clear
-    if type sc_banner >/dev/null 2>&1; then sc_banner "INSTALL DROPBEAR 2019"; fi
+    echo -e "${CYAN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
+    echo -e "\033[1;37m    • INSTALL DROPBEAR 2019 •       \033[0m"
+    echo -e "${CYAN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
     sleep 0.5
     echo -e "${GREEN}[Info]${NC} Removing Existing Dropbear Versions..."
     sudo apt-get remove -y dropbear > /dev/null 2>&1
@@ -158,7 +157,9 @@ END
 
 function menu() {
     clear
-    if type sc_banner >/dev/null 2>&1; then sc_banner "Dropbear Installer Menu"; fi
+    echo -e "${CYAN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
+    echo -e "\033[1;37m    • Dropbear Installer Menu •      \033[0m"
+    echo -e "${CYAN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
     echo -e "${GREEN}[1]${NC} Install Dropbear 2018"
     echo -e "${GREEN}[2]${NC} Install Dropbear 2019"
     echo -e "${RED}[3]${NC} Exit"

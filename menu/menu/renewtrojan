@@ -6,11 +6,6 @@
 # ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
 # ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
 
-# --- tema SC (kotak bergradasi) ---
-if [ -r /etc/sc-1forcr/tema.sh ]; then
-  . /etc/sc-1forcr/tema.sh
-fi
-
 dateFromServer=$(curl -v --insecure --silent https://google.com/ 2>&1 | grep Date | sed -e 's/< Date: //')
 biji=$(date +"%Y-%m-%d" -d "$dateFromServer")
 RED='\033[0;31m'
@@ -33,7 +28,7 @@ NUMBER_OF_CLIENTS=$(grep -c -E "^#! " "/etc/xray/config.json")
 
 if [[ ${NUMBER_OF_CLIENTS} == '0' ]]; then
     echo -e "\e[33m──────────────────────────────────────────\033[0m"
-    echo -e "\E[40;1;37m          LIST MEMBER V2RAY TROJAN         \E[0m"
+    echo -e "\E[40;1;37m          LIST MEMBER V2RAY TROJN         \E[0m"
     echo -e "\e[33m──────────────────────────────────────────\033[0m"
     echo -e ""
     echo -e "You Don't Have a Trojan Account!"
@@ -44,9 +39,12 @@ if [[ ${NUMBER_OF_CLIENTS} == '0' ]]; then
 fi
 
 clear
-if type sc_banner >/dev/null 2>&1; then sc_banner "LIST MEMBER V2RAY TROJAN"; fi
-if type sc_menu_open >/dev/null 2>&1; then sc_menu_open; fi
-if type sc_tbl_head_num >/dev/null 2>&1; then sc_tbl_head_num; fi
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
+echo -e "\E[40;1;37m          LIST MEMBER V2RAY TROJN         \E[0m"
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
+echo -e "\E[40;1;37mNO    USERNAME         EXP DATE     STATUS\E[0m"
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
+
 # Mengambil dan mengurutkan berdasarkan username (alphabetically)
 declare -A user_map
 declare -A user_status
@@ -78,20 +76,19 @@ for user in $(echo "${!user_map[@]}" | tr ' ' '\n' | sort); do
     diff_days=$(( (exp_timestamp - current_timestamp) / 86400 ))  # Menghitung selisih dalam hari
     
     if [[ $diff_days -le 1 ]]; then
-        sc_tbl_row_num "$counter" "$user" "$exp" "$status" "$UI_BAD"
+        # Jika exp kurang dari atau sama dengan 1 hari, warnai merah
+        printf "${RED}%-5s %-15s %-10s %-10s${NC}\n" "$counter" "$user" "$exp" " $status"
     else
-        if [[ "$status" = "LOCKED" ]]; then
-            sc_tbl_row_num "$counter" "$user" "$exp" "$status" "$UI_BAD"
-        else
-            sc_tbl_row_num "$counter" "$user" "$exp" "$status" "$UI_VAL"
-        fi
+        # Tampilkan dengan warna normal
+        printf "%-5s %-15s %-10s %-10s\n" "$counter" "$user" "$exp" " $status"
     fi
      accounts+=("$user")
     ((counter++))  # Menambahkan counter untuk nomor selanjutnya
 done
 
-if type sc_menu_close >/dev/null 2>&1; then sc_menu_close; fi
-if type sc_banner >/dev/null 2>&1; then sc_banner "MASUKKAN NOMOR ACCOUNT TROJAN"; fi
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
+echo -e "\E[40;1;37m     MASUKKAN NOMOR ACCOUNT TROJN         \E[0m"
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 read -p "Input Number of Account: " number
 
 # Validasi input
@@ -152,14 +149,16 @@ sed -i "/### $selected_account/c\### $selected_account $exp4 $uuid" /etc/trojan/
 systemctl restart xray > /dev/null 2>&1
 
 clear
-if type sc_banner >/dev/null 2>&1; then sc_banner "RENEW TROJAN ACCOUNT SUCCESS"; fi
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
+echo -e "\E[40;1;37m        RENEW TROJN ACCOUNT SUCCESS       \E[0m"
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 echo -e ""
 echo -e "Username    : $selected_account"
 echo -e "Limit IP    : $iplim IP"
 echo -e "Limit Quota : $Quota GB"
 echo -e "Expired     : $exp4"
 echo -e ""
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 echo ""
 read -n 1 -s -r -p "Press any key to back"
 m-trojan

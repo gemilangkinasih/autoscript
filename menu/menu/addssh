@@ -6,11 +6,6 @@
 # ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
 # ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
 
-# --- tema SC (kotak bergradasi) ---
-if [ -r /etc/sc-1forcr/tema.sh ]; then
-  . /etc/sc-1forcr/tema.sh
-fi
-
 BICyan='\033[1;96m'       # Cyan
 BIWhite='\033[1;97m'      # White
 UWhite='\033[4;37m'       # White
@@ -34,20 +29,24 @@ CITY=$(cat /etc/xray/city)
 domain=$(cat /etc/xray/domain)
 
 clear
-if type sc_banner >/dev/null 2>&1; then sc_banner "CREATE SSH & OPENVPN ACCOUNT"; fi
+echo -e "${BIYellow}───────────────────────────────────${NC}"
+echo -e "${BGWHITE}    CREATE SSH & OPENVPN ACCOUNT   ${NC}"
+echo -e "${BIYellow}───────────────────────────────────${NC}"
 read -p "Username : " Login
 read -p "Password : " Pass
 read -p "Limit IP : " iplimit
 read -p "Expired  : " masaaktif
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "${BIYellow}───────────────────────────────────${NC}"
 
 if grep -qiw "$Login" /etc/passwd; then
 clear
-if type sc_banner >/dev/null 2>&1; then sc_banner "CREATE SSH & OPENVPN ACCOUNT"; fi
+echo -e "${BIYellow}───────────────────────────────────${NC}"
+echo -e "${BGWHITE}    CREATE SSH & OPENVPN ACCOUNT   ${NC}"
+echo -e "${BIYellow}───────────────────────────────────${NC}"
 echo -e ""
 echo -e "Username has been used."
 echo -e ""
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "${BIYellow}───────────────────────────────────${NC}"
 echo -e ""
 read -n 1 -s -r -p "Press any key to back"
 m-sshws
@@ -136,29 +135,29 @@ Status Create SSHWS Success
 curl -s --max-time $TIME -d "chat_id=$CHATID&disable_web_page_preview=1&text=$TEXT&parse_mode=html" $URL >/dev/null
 
 clear
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "${BIYellow}───────────────────────────────────${NC}"
 echo -e "${NC}Status Create SSHWS Success${NC}"
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "${BIYellow}───────────────────────────────────${NC}"
 echo -e "${NC}✧ ISP   : $ISP"
 echo -e "${NC}✧ City  : $CITY"
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "${BIYellow}───────────────────────────────────${NC}"
 echo -e "${NC}✧ Host  : $domain${NC}"
 echo -e "${NC}✧ IP    : $IP${NC}"
 echo -e "${NC}✧ User  : $Login${NC}"
 echo -e "${NC}✧ Pw    : $Pass${NC}"
 echo -e "${NC}✧ Max   : $iplimit User${NC}"
 echo -e "${NC}✧ Port  : 443, 80, 1-65535${NC}"
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "${BIYellow}───────────────────────────────────${NC}"
 echo -e "${NC}✧ SSL   : $domain:443@$Login:$Pass${NC}"
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "${BIYellow}───────────────────────────────────${NC}"
 echo -e "${NC}✧ WS    : $domain:80@$Login:$Pass${NC}"
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "${BIYellow}───────────────────────────────────${NC}"
 echo -e "${NC}✧ UDP   : $domain:1-65535@$Login:$Pass${NC}"
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "${BIYellow}───────────────────────────────────${NC}"
 echo -e "${NC}✧ Doc   : https://${domain}:81/ssh-$Login.txt${NC}"
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "${BIYellow}───────────────────────────────────${NC}"
 echo -e "${NC}✧ Exp   : $exp_formatted"
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "${BIYellow}───────────────────────────────────${NC}"
 echo -e ""
 read -n 1 -s -r -p "Press any key to back"
 m-sshws

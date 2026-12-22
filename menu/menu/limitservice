@@ -6,11 +6,6 @@
 # ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
 # ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
 
-# --- tema SC (kotak bergradasi) ---
-if [ -r /etc/sc-1forcr/tema.sh ]; then
-  . /etc/sc-1forcr/tema.sh
-fi
-
 clear
 res1() {
     echo -e "[ \033[32mInfo\033[0m ] ctrl + c for Exit"
@@ -163,45 +158,27 @@ res15() {
 }
 
 clear
-if type sc_banner >/dev/null 2>&1; then sc_banner "MENU RESTART ALL SERVICE LIMIT"; fi
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
+echo -e "\E[40;1;37m      MENU RESTART ALL SERVICE LIMIT      \E[0m"
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 echo -e ""
-if type sc_line >/dev/null 2>&1; then
-  sc_menu_open
-  sc_line 01 "Statuss Service limit Ip SSH"
-  sc_line 02 "Statuss Service limit Ip Vmess"
-  sc_line 03 "Statuss Service limit Ip Vless"
-  sc_line 04 "Statuss Service limit Ip Trojan"
-  sc_line 05 "Statuss Service limit Quota Vmess"
-  sc_line 06 "Statuss Service limit Quota Vless"
-  sc_line 07 "Statuss Service limit Quota Trojan"
-  sc_line 08 "Restart Service limit Ip SSH"
-  sc_line 09 "Restart Service limit Ip Vmess"
-  sc_line 10 "Restart Service limit Ip Vless"
-  sc_line 11 "Restart Service limit Ip Trojan"
-  sc_line 12 "Restart Service limit Quota Vmess"
-  sc_line 13 "Restart Service limit Quota Vless"
-  sc_line 14 "Restart Service limit Quota Trojan"
-  sc_line 15 "Restart Service Limit All"
-  sc_menu_close
-else
-  echo "  [01] Statuss Service limit Ip SSH"
-  echo "  [02] Statuss Service limit Ip Vmess"
-  echo "  [03] Statuss Service limit Ip Vless"
-  echo "  [04] Statuss Service limit Ip Trojan"
-  echo "  [05] Statuss Service limit Quota Vmess"
-  echo "  [06] Statuss Service limit Quota Vless"
-  echo "  [07] Statuss Service limit Quota Trojan"
-  echo "  [08] Restart Service limit Ip SSH"
-  echo "  [09] Restart Service limit Ip Vmess"
-  echo "  [10] Restart Service limit Ip Vless"
-  echo "  [11] Restart Service limit Ip Trojan"
-  echo "  [12] Restart Service limit Quota Vmess"
-  echo "  [13] Restart Service limit Quota Vless"
-  echo "  [14] Restart Service limit Quota Trojan"
-  echo "  [15] Restart Service Limit All"
-fi
+echo -e "  [\033[1;96m01\E[0m] Statuss Service limit Ip SSH"
+echo -e "  [\033[1;96m02\E[0m] Statuss Service limit Ip Vmess"
+echo -e "  [\033[1;96m03\E[0m] Statuss Service limit Ip Vless"
+echo -e "  [\033[1;96m04\E[0m] Statuss Service limit Ip Trojan"
+echo -e "  [\033[1;96m05\E[0m] Statuss Service limit Quota Vmess"
+echo -e "  [\033[1;96m06\E[0m] Statuss Service limit Quota Vless"
+echo -e "  [\033[1;96m07\E[0m] Statuss Service limit Quota Trojan"
+echo -e "  [\033[1;96m08\E[0m] Restart Service limit Ip SSH"
+echo -e "  [\033[1;96m09\E[0m] Restart Service limit Ip Vmess"
+echo -e "  [\033[1;96m10\E[0m] Restart Service limit Ip Vless"
+echo -e "  [\033[1;96m11\E[0m] Restart Service limit Ip Trojan"
+echo -e "  [\033[1;96m12\E[0m] Restart Service limit Quota Vmess"
+echo -e "  [\033[1;96m13\E[0m] Restart Service limit Quota Vless"
+echo -e "  [\033[1;96m14\E[0m] Restart Service limit Quota Trojan"
+echo -e "  [\033[1;96m15\E[0m] Restart Service Limit All "
 echo -e ""
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 echo -e ""
 read -p "Select From Options ➤ " opt
 case $opt in

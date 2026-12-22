@@ -1,74 +1,89 @@
 #!/bin/bash
-# ████████╗░█████╗░██╗░░██╗░███████╗██╗░░░██╗██████╗░███╗░░██╗
-# ╚══██╔══╝██╔══██╗██║░██╔╝██╔════╝██║░░░██║██╔══██╗████╗░██║
-# ░░░██║░░░██║░░██║█████═╝░█████╗░░██║░░░██║██████╔╝██╔██╗██║
-# ░░░██║░░░██║░░██║██╔═██╗░██╔══╝░░██║░░░██║██╔═══╝░██║╚████║
-# ░░░██║░░░╚█████╔╝██║░╚██╗███████╗╚██████╔╝██║░░░░░██║░╚███║
-# ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝╚══════╝░╚═════╝░╚═╝░░░░░╚═╝░░╚══╝
-# ============================================================================
-#  membertrojan — LIST MEMBER V2RAY TROJAN
-#  Tampilan kotak bergradasi, kolom lurus.
-# ============================================================================
+# ████████╗░█████╗░██╗░░██╗░█████╗░██╗░░░██╗██████╗░███╗░░██╗
+# ╚══██╔══╝██╔══██╗██║░██╔╝██╔══██╗██║░░░██║██╔══██╗████╗░██║
+# ░░░██║░░░██║░░██║█████═╝░██║░░██║╚██╗░██╔╝██████╔╝██╔██╗██║
+# ░░░██║░░░██║░░██║██╔═██╗░██║░░██║░╚████╔╝░██╔═══╝░██║╚████║
+# ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
+# ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
 
-if [ -r /etc/sc-1forcr/tema.sh ]; then
-  . /etc/sc-1forcr/tema.sh
-fi
+dateFromServer=$(curl -v --insecure --silent https://google.com/ 2>&1 | grep Date | sed -e 's/< Date: //')
+biji=$(date +"%Y-%m-%d" -d "$dateFromServer")
+RED='\033[0;31m'
+NC='\033[0m'
+GREEN='\033[0;32m'
+ORANGE='\033[0;33m'
+BLUE='\033[0;34m'
+PURPLE='\033[0;35m'
+CYAN='\033[0;36m'
+LIGHT='\033[0;37m'
+red='\e[1;31m'
+green='\e[0;32m'
+NC='\e[0m'
+BGWHITE='\e[0;100;37m'
+green() { echo -e "\\033[32;1m${*}\\033[0m"; }
+red() { echo -e "\\033[31;1m${*}\\033[0m"; }
 
-MARK="#!"
-
-ui_init
 clear
+NUMBER_OF_CLIENTS=$(grep -c -E "^#! " "/etc/xray/config.json")
 
-NUMBER_OF_CLIENTS=$(grep -c -E "^#! " "/etc/xray/config.json" 2>/dev/null)
-if [ "${NUMBER_OF_CLIENTS}" = "0" ]; then
-  sc_banner "LIST MEMBER V2RAY TROJAN"
-  sc_menu_open
-  g_box 0 "$SC_W" "${UI_MUTED}You Don't Have a Trojan Account!${UI_NC}"
-  sc_menu_close
-  echo
-  read -n 1 -s -r -p " Press any key to back"
-  echo
-  m-trojan
-  exit 0
+if [[ ${NUMBER_OF_CLIENTS} == '0' ]]; then
+    echo -e "\e[33m──────────────────────────────────────────\033[0m"
+    echo -e "\E[40;1;37m          LIST MEMBER V2RAY TROJN         \E[0m"
+    echo -e "\e[33m──────────────────────────────────────────\033[0m"
+    echo -e ""
+    echo -e "You Don't Have a Trojan Account!"
+    echo -e ""
+    echo -e "\e[33m──────────────────────────────────────────\033[0m"
+    read -n 1 -s -r -p "Press any key to back"
+    m-trojan
 fi
 
-sc_banner "LIST MEMBER V2RAY TROJAN"
-sc_menu_open
-sc_tbl_head "USERNAME" "EXP DATE" "STATUS"
+clear
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
+echo -e "\E[40;1;37m          LIST MEMBER V2RAY TROJN         \E[0m"
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
+echo -e "\E[40;1;37mUSERNAME          EXP DATE          STATUS\E[0m"
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 
-declare -A user_map user_status
+# Mengambil dan mengurutkan berdasarkan username (alphabetically)
+declare -A user_map
+declare -A user_status
+
+current_date=$(date +%Y-%m-%d)  # Mendapatkan tanggal saat ini
+
 while read -r line; do
-  user="$(echo "$line" | cut -d ' ' -f 2)"
-  exp="$(echo "$line" | cut -d ' ' -f 3)"
-  status="$(grep -w "^#! $user" -A 1 "/etc/xray/config.json" 2>/dev/null | grep -o "LOCKED" | head -1)"
-  [ -z "$status" ] && status="UNLOCKED"
-  user_map["$user"]="$exp"
-  user_status["$user"]="$status"
+    user=$(echo "$line" | cut -d ' ' -f 2)
+    exp=$(echo "$line" | cut -d ' ' -f 3)
+    
+    # Cek status dengan mencari kunci "LOCKED" dalam konfigurasi
+    status=$(grep -w "^#! $user" -A 1 "/etc/xray/config.json" | sort | uniq | grep -o "LOCKED" || echo "UNLOCKED")
+    
+    user_map["$user"]="$exp"
+    user_status["$user"]="$status"
 done < <(grep -E "^#! " "/etc/xray/config.json" | sort | uniq)
 
-current_ts=$(date +%s)
-for user in $(printf '%s\n' "${!user_map[@]}" | sort); do
-  exp="${user_map[$user]}"
-  status="${user_status[$user]}"
-  exp_ts=$(date -d "$exp" +%s 2>/dev/null || echo 0)
-  days=$(( (exp_ts - current_ts) / 86400 ))
-  if [ "$status" = "LOCKED" ]; then
-    scol="$UI_BAD"
-  elif [ "$exp_ts" -gt 0 ] 2>/dev/null && [ "$days" -le 1 ]; then
-    scol="$UI_BAD"
-  else
-    scol="$UI_VAL"
-  fi
-  sc_tbl_row "$user" "$exp" "$status" "$scol"
+# Menampilkan username, expiration date, dan status secara terurut
+for user in $(echo "${!user_map[@]}" | tr ' ' '\n' | sort); do
+    exp="${user_map[$user]}"
+    status="${user_status[$user]}"
+    
+    # Menghitung selisih hari antara tanggal sekarang dan tanggal exp
+    exp_timestamp=$(date -d "$exp" +%s)  # Tanggal exp dalam format timestamp
+    current_timestamp=$(date -d "$current_date" +%s)  # Tanggal sekarang dalam format timestamp
+    diff_days=$(( (exp_timestamp - current_timestamp) / 86400 ))  # Menghitung selisih dalam hari
+    
+    if [[ $diff_days -le 1 ]]; then
+        # Jika exp kurang dari atau sama dengan 1 hari, warnai merah
+        printf "${RED}%-15s %-10s %-10s${NC}\n" "$user" " $exp" "      $status"
+    else
+        # Tampilkan dengan warna normal
+        printf "%-15s %-10s %-10s\n" "$user" " $exp" "      $status"
+    fi
 done
-sc_menu_close
 
-printf '\n'
-sc_menu_open
-g_box 0 "$SC_W" "${UI_LABEL}TOTAL MEMBER TROJAN${UI_NC}${UI_MUTED} : ${UI_NC}${UI_VAL}${#user_map[@]} user${UI_NC}"
-sc_menu_close
-
-printf '\n'
-read -n 1 -s -r -p " Press Any Key To Back"
-echo
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
+echo -e "\E[1;37mTOTAL MEMBER TROJN : ${#user_map[@]} USERS\E[0m"
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
+echo -e ""
+read -n 1 -s -r -p "Press Any Key To Back"
 m-trojan

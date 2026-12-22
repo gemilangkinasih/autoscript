@@ -6,11 +6,6 @@
 # ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
 # ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
 
-# --- tema SC (kotak bergradasi) ---
-if [ -r /etc/sc-1forcr/tema.sh ]; then
-  . /etc/sc-1forcr/tema.sh
-fi
-
 BICyan='\033[1;96m'       # Cyan
 BIWhite='\033[1;97m'      # White
 UWhite='\033[4;37m'       # White
@@ -48,11 +43,13 @@ checking_sc() {
 }
 checking_sc
 clear
-if type sc_banner >/dev/null 2>&1; then sc_banner "MENU SETTING TELEGRAM BOT"; fi
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
+echo -e "\E[40;1;37m         MENU SETTING TELEGRAM BOT        \E[0m"
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 echo -e "${NC} [01] Menu BOT Panel${NC}"
 echo -e "${NC} [02] Menu BOT Notifikasi${NC}"
 echo -e "${NC} [03] Menu BOT Backup${NC}"
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 echo -e ""
 read -p "Select From Options ➤ " menu
 

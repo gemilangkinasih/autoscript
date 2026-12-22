@@ -6,11 +6,6 @@
 # ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
 # ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
 
-# --- tema SC (kotak bergradasi) ---
-if [ -r /etc/sc-1forcr/tema.sh ]; then
-  . /etc/sc-1forcr/tema.sh
-fi
-
 dateFromServer=$(curl -v --insecure --silent https://google.com/ 2>&1 | grep Date | sed -e 's/< Date: //')
 biji=$(date +"%Y-%m-%d" -d "$dateFromServer")
 RED='\033[0;31m'
@@ -44,9 +39,12 @@ if [[ ${NUMBER_OF_CLIENTS} == '0' ]]; then
 fi
 
 clear
-if type sc_banner >/dev/null 2>&1; then sc_banner "LIST MEMBER V2RAY VMESS"; fi
-if type sc_menu_open >/dev/null 2>&1; then sc_menu_open; fi
-if type sc_tbl_head_num >/dev/null 2>&1; then sc_tbl_head_num; fi
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
+echo -e "\E[40;1;37m          LIST MEMBER V2RAY VMESS         \E[0m"
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
+echo -e "\E[40;1;37mNO    USERNAME         EXP DATE     STATUS\E[0m"
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
+
 # Mengambil dan mengurutkan berdasarkan username (alphabetically)
 declare -A user_map
 declare -A user_status
@@ -78,20 +76,19 @@ for user in $(echo "${!user_map[@]}" | tr ' ' '\n' | sort); do
     diff_days=$(( (exp_timestamp - current_timestamp) / 86400 ))  # Menghitung selisih dalam hari
     
     if [[ $diff_days -le 1 ]]; then
-        sc_tbl_row_num "$counter" "$user" "$exp" "$status" "$UI_BAD"
+        # Jika exp kurang dari atau sama dengan 1 hari, warnai merah
+        printf "${RED}%-5s %-15s %-10s %-10s${NC}\n" "$counter" "$user" "$exp" " $status"
     else
-        if [[ "$status" = "LOCKED" ]]; then
-            sc_tbl_row_num "$counter" "$user" "$exp" "$status" "$UI_BAD"
-        else
-            sc_tbl_row_num "$counter" "$user" "$exp" "$status" "$UI_VAL"
-        fi
+        # Tampilkan dengan warna normal
+        printf "%-5s %-15s %-10s %-10s\n" "$counter" "$user" "$exp" " $status"
     fi
      accounts+=("$user")
     ((counter++))  # Menambahkan counter untuk nomor selanjutnya
 done
 
-if type sc_menu_close >/dev/null 2>&1; then sc_menu_close; fi
-if type sc_banner >/dev/null 2>&1; then sc_banner "MASUKKAN NOMOR ACCOUNT VMESS"; fi
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
+echo -e "\E[40;1;37m     MASUKKAN NOMOR ACCOUNT VMESS         \E[0m"
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 read -p "Input Number of Account: " number
 
 # Validasi input
@@ -118,13 +115,15 @@ rm -r /var/www/html/vmess-Trial-"$selected_account".txt > /dev/null 2>&1
 rm -r /var/www/html/vmess-"$selected_account".txt > /dev/null 2>&1
 systemctl restart xray > /dev/null 2>&1
 clear
-if type sc_banner >/dev/null 2>&1; then sc_banner "DELETE VMESS ACCOUNT SUCCESS"; fi
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
+echo -e "\E[40;1;37m       DELETE VMESS ACCOUNT SUCCESS       \E[0m"
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 echo -e ""
 echo -e "${NC}Username Info   : $selected_account"
 echo -e "${NC}Expired Account : $exp"
 echo -e "${NC}Process Delete  : Success"
 echo -e ""
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 echo -e ""
 read -n 1 -s -r -p "Press Any Key To Back"
 m-vmess

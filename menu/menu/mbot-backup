@@ -6,11 +6,6 @@
 # ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
 # ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
 
-# --- tema SC (kotak bergradasi) ---
-if [ -r /etc/sc-1forcr/tema.sh ]; then
-  . /etc/sc-1forcr/tema.sh
-fi
-
 clear
 RED='\033[0;31m'
 NC='\033[0m'
@@ -32,7 +27,10 @@ setup_bot() {
     clear    
     switch=$(grep -i "switch" /root/.bckupbot | awk '{print $2}')
     echo -e ""
-    if type sc_banner >/dev/null 2>&1; then sc_banner "TELEGRAM BACKUP BOT"; fi
+    echo -e "▀▀█▀▀ ▒█▀▀▀ ▒█░░░ ▒█▀▀▀ ▒█▀▀█ ▒█▀▀▀█ ▀▀█▀▀\033[0m" 
+    echo -e "░▒█░░ ▒█▀▀▀ ▒█░░░ ▒█▀▀▀ ▒█▀▀▄ ▒█░░▒█ ░▒█░░\033[0m" 
+    echo -e "░▒█░░ ▒█▄▄▄ ▒█▄▄█ ▒█▄▄▄ ▒█▄▄█ ▒█▄▄▄█ ░▒█░░\033[0m"
+    echo -e "\e[33m──────────────────────────────────────────\033[0m"
     echo "Pergi ke @BotFather dan type /newbot untuk membuat bot baru"
     echo "Pergi ke @MissRose_bot dan type /id untuk mendapatkan ID telegram"
     echo -e "\e[33m──────────────────────────────────────────\033[0m"
@@ -236,7 +234,10 @@ clear
 [[ ! -f /root/.bckupbot ]] && {
     clear
     echo -e ""
-    if type sc_banner >/dev/null 2>&1; then sc_banner "TELEGRAM BACKUP BOT"; fi
+    echo -e "▀▀█▀▀ ▒█▀▀▀ ▒█░░░ ▒█▀▀▀ ▒█▀▀█ ▒█▀▀▀█ ▀▀█▀▀\033[0m" 
+    echo -e "░▒█░░ ▒█▀▀▀ ▒█░░░ ▒█▀▀▀ ▒█▀▀▄ ▒█░░▒█ ░▒█░░\033[0m" 
+    echo -e "░▒█░░ ▒█▄▄▄ ▒█▄▄█ ▒█▄▄▄ ▒█▄▄█ ▒█▄▄▄█ ░▒█░░\033[0m"
+    echo -e "\e[33m──────────────────────────────────────────\033[0m"
     echo "Pergi ke @BotFather dan type /newbot untuk membuat bot baru"
     echo "Pergi ke @MissRose_bot dan type /id untuk mendapatkan ID telegram"
     echo -e "\e[33m──────────────────────────────────────────\033[0m"

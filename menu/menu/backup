@@ -6,11 +6,6 @@
 # ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
 # ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
 
-# --- tema SC (kotak bergradasi) ---
-if [ -r /etc/sc-1forcr/tema.sh ]; then
-  . /etc/sc-1forcr/tema.sh
-fi
-
 loading() {
     local delay=0.1
     local length=25
@@ -39,7 +34,9 @@ email=$(cat /root/email)
 if [[ "$email" = "" ]]; then
 clear
 echo -e ""
-if type sc_banner >/dev/null 2>&1; then sc_banner "BACKUP VPS SERVER"; fi
+echo -e "▒█▀▀▀ ▒█▀▄▀█ ░█▀▀█ ▀█▀ ▒█░░░ ░░ ▒█▀▀▀█ ▒█▀▀▀ ▀▀█▀▀\033[0m" 
+echo -e "▒█▀▀▀ ▒█▒█▒█ ▒█▄▄█ ▒█░ ▒█░░░ ▀▀ ░▀▀▀▄▄ ▒█▀▀▀ ░▒█░░\033[0m" 
+echo -e "▒█▄▄▄ ▒█░░▒█ ▒█░▒█ ▄█▄ ▒█▄▄█ ░░ ▒█▄▄▄█ ▒█▄▄▄ ░▒█░░\033[0m"
 echo -e "\e[33m──────────────────────────────────────────────────\033[0m"
 echo -e "Enter Email To Receive Backup"
 read -rp "Input Your Email : " -e email
@@ -49,7 +46,9 @@ $email
 EOF
 fi
 clear
-if type sc_banner >/dev/null 2>&1; then sc_banner "BACKUP VPS SERVER PROCESS"; fi
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
+echo -e "\E[40;1;37m         BACKUP VPS SERVER PROCESS        \E[0m"
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 cd /root
 rm -rf /root/backup
 mkdir -p /root/backup/ > /dev/null 2>&1
@@ -99,6 +98,9 @@ link="https://drive.google.com/u/4/uc?id=${id}&export=download"
 loading
 
 echo -e "
+▒█▀▀█ ░█▀▀█ ▒█▀▀█ ▒█░▄▀ ▒█░▒█ ▒█▀▀█ 
+▒█▀▀▄ ▒█▄▄█ ▒█░░░ ▒█▀▄░ ▒█░▒█ ▒█▄▄█ 
+▒█▄▄█ ▒█░▒█ ▒█▄▄█ ▒█░▒█ ░▀▄▄▀ ▒█░░░
 ────────────────────────────────
 Backup Vps Server Success
 ────────────────────────────────
@@ -132,7 +134,9 @@ Link Backup $link
 curl -s --max-time $TIME -d "chat_id=$CHATID&disable_web_page_preview=1&text=$TEXT&parse_mode=html" $URL >/dev/null
 
 clear
-if type sc_banner >/dev/null 2>&1; then sc_banner "BACKUP VPS SERVER SUCCESS"; fi
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
+echo -e "\E[40;1;37m         BACKUP VPS SERVER SUCCESS        \E[0m"
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 echo -e "Subdomain vps : $domain"
 echo -e "IP Server vps : $IP"
 echo -e "Date ToBackup : $date"

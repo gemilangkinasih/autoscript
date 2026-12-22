@@ -6,11 +6,6 @@
 # ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
 # ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
 
-# --- tema SC (kotak bergradasi) ---
-if [ -r /etc/sc-1forcr/tema.sh ]; then
-  . /etc/sc-1forcr/tema.sh
-fi
-
 BICyan='\033[1;96m'       # Cyan
 BIWhite='\033[1;97m'      # White
 UWhite='\033[4;37m'       # White
@@ -34,15 +29,19 @@ MYIP=$(cat /etc/xray/ipvps)
 domain=$(cat /etc/xray/domain)
 
 clear
-if type sc_banner >/dev/null 2>&1; then sc_banner "CREATE V2RAY VMESS ACCOUNT"; fi
+echo -e "${BIYellow}───────────────────────────────────${NC}"
+echo -e "${BGWHITE}     CREATE V2RAY VMESS ACCOUNT    ${NC}"
+echo -e "${BIYellow}───────────────────────────────────${NC}"
 read -p "Username  : " user
 if grep -qiw "$user" /etc/xray/config.json; then
 clear
-if type sc_banner >/dev/null 2>&1; then sc_banner "CREATE V2RAY VMESS ACCOUNT"; fi
+echo -e "${BIYellow}───────────────────────────────────${NC}"
+echo -e "${BGWHITE}     CREATE V2RAY VMESS ACCOUNT    ${NC}"
+echo -e "${BIYellow}───────────────────────────────────${NC}"
 echo -e ""
 echo -e "Username has been used."
 echo -e ""
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "${BIYellow}───────────────────────────────────${NC}"
 echo -e ""
 read -n 1 -s -r -p "Press any key to back"
 m-vmess
@@ -217,12 +216,12 @@ curl -s --max-time $TIME -d "chat_id=$CHATID&disable_web_page_preview=1&text=$TE
 
 systemctl restart xray > /dev/null 2>&1
 clear
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "${BIYellow}───────────────────────────────────${NC}"
 echo -e "${NC}Status Create VMESS Success${NC}"
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "${BIYellow}───────────────────────────────────${NC}"
 echo -e "${NC}✧ ISP   : $ISP${NC}"
 echo -e "${NC}✧ City  : $CITY${NC}"
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "${BIYellow}───────────────────────────────────${NC}"
 echo -e "${NC}✧ Host  : $domain${NC}"
 echo -e "${NC}✧ IP    : $MYIP${NC}"
 echo -e "${NC}✧ User  : $user${NC}"
@@ -231,17 +230,17 @@ echo -e "${NC}✧ Max   : $iplimit IP${NC}"
 echo -e "${NC}✧ Quota : $Quota GB${NC}"
 echo -e "${NC}✧ Port  : 443, 80${NC}"
 echo -e "${NC}✧ Path  : /vmess${NC}"
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "${BIYellow}───────────────────────────────────${NC}"
 echo -e "${NC}✧ TLS   : $vmesslink1${NC}"
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "${BIYellow}───────────────────────────────────${NC}"
 echo -e "${NC}✧ nTLS  : $vmesslink2${NC}"
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "${BIYellow}───────────────────────────────────${NC}"
 echo -e "${NC}✧ Grpc  : $vmesslink3${NC}"
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "${BIYellow}───────────────────────────────────${NC}"
 echo -e "${NC}✧ Doc   : https://${domain}:81/vmess-$user.txt${NC}"
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "${BIYellow}───────────────────────────────────${NC}"
 echo -e "${NC}✧ Exp   : $exp_formatted${NC}"
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "${BIYellow}───────────────────────────────────${NC}"
 echo -e ""
 read -n 1 -s -r -p "Press any key to back"
 m-vmess

@@ -6,11 +6,6 @@
 # ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
 # ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
 
-# --- tema SC (kotak bergradasi) ---
-if [ -r /etc/sc-1forcr/tema.sh ]; then
-  . /etc/sc-1forcr/tema.sh
-fi
-
 CHATID=$(grep -E "^#bot# " "/etc/bot/.bot.db" | cut -d ' ' -f 3)
 KEY=$(grep -E "^#bot# " "/etc/bot/.bot.db" | cut -d ' ' -f 2)
 TIME="10"
@@ -70,11 +65,13 @@ function pasang_ssl() {
 pasang_ssl
 notif_ssl
 clear
-if type sc_banner >/dev/null 2>&1; then sc_banner "CERTIFICATE SSL DOMAIN SERVER SUCCESS"; fi
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
+echo -e "\E[40;1;37m   CERTIFICATE SSL DOMAIN SERVER SUCCESS  \E[0m"
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 echo -e "Subdomain vps : $domain"
 echo -e "IP Server vps : $IP"
 echo -e "Date Set-Host : $date"
-if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
 echo -e ""
 echo -e "Back To Menu In 5 Sec ${NC}"
 sleep 5

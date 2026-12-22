@@ -1,24 +1,26 @@
 #!/bin/bash
-# ████████╗░█████╗░██╗░░██╗░███████╗██╗░░░██╗██████╗░███╗░░██╗
-# ╚══██╔══╝██╔══██╗██║░██╔╝██╔════╝██║░░░██║██╔══██╗████╗░██║
-# ░░░██║░░░██║░░██║█████═╝░█████╗░░██║░░░██║██████╔╝██╔██╗██║
-# ░░░██║░░░██║░░██║██╔═██╗░██╔══╝░░██║░░░██║██╔═══╝░██║╚████║
-# ░░░██║░░░╚█████╔╝██║░╚██╗███████╗╚██████╔╝██║░░░░░██║░╚███║
-# ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝╚══════╝░╚═════╝░╚═╝░░░░░╚═╝░░╚══╝
+# ████████╗░█████╗░██╗░░██╗░█████╗░██╗░░░██╗██████╗░███╗░░██╗
+# ╚══██╔══╝██╔══██╗██║░██╔╝██╔══██╗██║░░░██║██╔══██╗████╗░██║
+# ░░░██║░░░██║░░██║█████═╝░██║░░██║╚██╗░██╔╝██████╔╝██╔██╗██║
+# ░░░██║░░░██║░░██║██╔═██╗░██║░░██║░╚████╔╝░██╔═══╝░██║╚████║
+# ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
+# ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
 # ============================================================================
-#  mulogssh — MULTI LOGIN SSH (jumlah IP per akun)
-#  Data dari `cekssh --plain` (hanya pemetaan terverifikasi).
+#  mulogssh — daftar semua akun SSH + jumlah IP yang sedang login
+#
+#  Sumber data: cekssh --plain  ->  "user<TAB>jumlah<TAB>limit"
+#  Hanya memakai data yang sudah TERVERIFIKASI (exact) dari tendang v3.2,
+#  sehingga tidak ada user yang ditandai over karena tebakan.
 # ============================================================================
 
-if [ -r /etc/sc-1forcr/tema.sh ]; then
-  . /etc/sc-1forcr/tema.sh
-fi
-
-ui_init
-clear
+BICyan='\033[1;96m'; BIWhite='\033[1;97m'; NC='\e[0m'
+RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'
+DIM='\033[2m'; BOLD='\033[1m'
 
 TMPLISH="$(mktemp)"
 trap 'rm -f "$TMPLISH"' EXIT
+
+# ambil data terverifikasi
 cekssh --plain > "$TMPLISH" 2>/dev/null
 
 declare -A L_USER=() L_N=() L_LIM=()
@@ -29,49 +31,53 @@ while IFS=$'\t' read -r u n lim; do
   L_LIM["$u"]="${lim:-0}"
 done < "$TMPLISH"
 
+# daftar akun SSH dari /etc/passwd (UID >= 1000, punya home)
 mapfile -t AKUN < <(awk -F: '$3 >= 1000 && $1 != "nobody" && $6 != "" {print $1}' /etc/passwd | sort)
 
-sc_banner "MULTI LOGIN SSH"
-sc_menu_open
-# header tabel: 3 kolom (USER, LOGIN, MAX) + status
-g_box 0 "$SC_W" "$(printf '%-18s %-8s %-8s %-8s' "USER" "LOGIN" "MAX" "STATUS")"
-g_sep 0 "$SC_W"
+clear
+printf '%s\n' "${BICyan}════════════════════════════════════════════════════════════${NC}"
+printf '%s\n' "${BIWhite}                    MULTI LOGIN SSH                        ${NC}"
+printf '%s\n' "${BICyan}════════════════════════════════════════════════════════════${NC}"
+printf '%s\n' " ${DIM}Data hanya dari pemetaan yang terverifikasi (exact).${NC}"
+printf '%s\n' "${BICyan}────────────────────────────────────────────────────────────${NC}"
+printf ' %s%-18s %-8s %-8s %-10s%s\n' "${BIWhite}" USER LOGIN MAX STATUS "${NC}"
+printf '%s\n' "${BICyan}────────────────────────────────────────────────────────────${NC}"
 
 TOTAL_ONLINE=0
 TOTAL_OVER=0
-ROWS=0
 for u in "${AKUN[@]}"; do
-  [ -z "${L_USER[$u]:-}" ] && continue
+  [[ -z "${L_USER[$u]:-}" ]] && continue
   n="${L_N[$u]}"; lim="${L_LIM[$u]}"
   (( n <= 0 )) && continue
   TOTAL_ONLINE=$((TOTAL_ONLINE + n))
   if (( n > lim )); then
-    col="$UI_BAD"; st="OVER"
+    col="$RED"; st="OVER"
     TOTAL_OVER=$((TOTAL_OVER + 1))
   else
-    col="$UI_OK"; st="OK"
+    col="$GREEN"; st="OK"
   fi
-  body="$(printf '%-18s %-8s %-8s %-8s' "${u:0:18}" "${n} IP" "${lim} IP" "$st")"
-  g_box 0 "$SC_W" "${col}${body}${UI_NC}"
-  ROWS=$((ROWS + 1))
+  printf ' %s%-18s %-8s %-8s %-10s%s\n' "$col" "${u:0:18}" "${n} IP" "${lim} IP" "$st" "${NC}"
 done
 
-if (( ROWS == 0 )); then
-  g_box 0 "$SC_W" "${UI_MUTED}Belum ada sesi terverifikasi.${UI_NC}"
-fi
-sc_menu_close
+# akun yang punya login tapi tidak ada di /etc/passwd (mis. sudah dihapus)
+for u in "${!L_USER[@]}"; do
+  found=0
+  for a in "${AKUN[@]}"; do [[ "$a" == "$u" ]] && { found=1; break; }; done
+  (( found == 1 )) && continue
+  n="${L_N[$u]}"; lim="${L_LIM[$u]}"
+  (( n <= 0 )) && continue
+  TOTAL_ONLINE=$((TOTAL_ONLINE + n))
+  printf ' %s%-18s %-8s %-8s %-10s%s\n' "$YELLOW" "${u:0:18}" "${n} IP" "${lim} IP" "?" "${NC}"
+done
 
-printf '\n'
-sc_menu_open
-g_box 0 "$SC_W" "${UI_LABEL}TOTAL LOGIN SSH${UI_NC}${UI_MUTED}     : ${UI_NC}${UI_VAL}${TOTAL_ONLINE} sesi${UI_NC}"
+printf '%s\n' "${BICyan}────────────────────────────────────────────────────────────${NC}"
+printf ' %sTOTAL LOGIN SSH%s : %s%s sesi%s\n' "${BIWhite}" "${NC}" "${BOLD}${GREEN}" "${TOTAL_ONLINE}" "${NC}"
+printf ' %sUSER MELEBIHI LIMIT%s : %s%s user%s\n' "${BIWhite}" "${NC}" "${BOLD}${RED}" "${TOTAL_OVER}" "${NC}"
 if (( TOTAL_OVER > 0 )); then
-  g_box 0 "$SC_W" "${UI_LABEL}MELEBIHI LIMIT${UI_NC}${UI_MUTED}    : ${UI_NC}${UI_BAD}${TOTAL_OVER} user${UI_NC}"
-else
-  g_box 0 "$SC_W" "${UI_LABEL}MELEBIHI LIMIT${UI_NC}${UI_MUTED}    : ${UI_NC}${UI_OK}0${UI_NC}"
+  printf ' %sCatatan: mode detect = user TIDAK dikunci. Detail: menu 07 (CHECK LOGIN).%s\n' "${DIM}" "${NC}"
 fi
-sc_menu_close
-
-printf '\n'
-read -n 1 -s -r -p " Press any key to back"
-echo
+printf '%s\n' "${BICyan}════════════════════════════════════════════════════════════${NC}"
+echo ""
+read -r -n 1 -s -p " Press any key to back"
+echo ""
 m-sshws

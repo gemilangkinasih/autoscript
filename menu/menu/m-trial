@@ -6,11 +6,6 @@
 # ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
 # ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
 
-# --- tema SC (kotak bergradasi) ---
-if [ -r /etc/sc-1forcr/tema.sh ]; then
-  . /etc/sc-1forcr/tema.sh
-fi
-
 BICyan='\033[1;96m'       # Cyan
 BIWhite='\033[1;97m'      # White
 UWhite='\033[4;37m'       # White
@@ -48,14 +43,14 @@ checking_sc() {
 }
 checking_sc
 clear
-if type sc_banner >/dev/null 2>&1; then sc_banner "MENU TRIAL ACCOUNT"; fi
+echo -e "${BICyan} ┌─────────────────────────────────────────────────────┐${NC}"
+echo -e "${BIWhite}     ${UWhite}MENU TRIAL ACCOUNT ${NC}"
 echo -e ""
-if type sc_menu_open >/dev/null 2>&1; then sc_menu_open; fi
-if type sc_line >/dev/null 2>&1; then sc_line 01 "TRIAL SSHWS"; else echo "  [01] TRIAL SSHWS"; fi
-if type sc_line >/dev/null 2>&1; then sc_line 02 "TRIAL VMESS"; else echo "  [02] TRIAL VMESS"; fi
-if type sc_line >/dev/null 2>&1; then sc_line 03 "TRIAL VLESS"; else echo "  [03] TRIAL VLESS"; fi
-if type sc_line >/dev/null 2>&1; then sc_line 04 "TRIAL TROJAN"; else echo "  [04] TRIAL TROJAN"; fi
-if type sc_menu_close >/dev/null 2>&1; then sc_menu_close; fi
+echo -e "${BICyan}     [${BIWhite}01${BICyan}] TRIAL SSHWS${NC}"
+echo -e "${BICyan}     [${BIWhite}02${BICyan}] TRIAL VMESS${NC}"
+echo -e "${BICyan}     [${BIWhite}03${BICyan}] TRIAL VLESS${NC}"
+echo -e "${BICyan}     [${BIWhite}04${BICyan}] TRIAL TROJN${NC}"
+echo -e "${BICyan} └─────────────────────────────────────────────────────┘${NC}"
 echo -e "${BIYellow}     Press x or [ Ctrl+C ] • To-${BIWhite}Exit${NC}"
 echo -e ""
 read -p " Select From Options ➤ " menu
