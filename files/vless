@@ -208,8 +208,6 @@ lock_vless() {  # $1 user
 },{"id": "'""${uuid3}""'","email" : "'""${u}""'"' "$CFG" 2>/dev/null
   sed -i '/#vlessgrpc$/a\#& '"${u} ${exp}"'\
 },{"id": "'""${uuid3}""'","email" : "'""${u}""'"' "$CFG" 2>/dev/null
-  sed -i '/#vlessslowdns$/a\#& '"${u} ${exp}"'\
-},{"id": "'""${uuid3}""'","email" : "'""${u}""'"' "$CFG" 2>/dev/null
   return 0
 }
 
