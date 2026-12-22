@@ -339,19 +339,38 @@ log_header() {
   # rotasi: log run sebelumnya disimpan sebagai install.log.1
   [ -s "${SETUP_LOG}" ] && mv -f "${SETUP_LOG}" "${SETUP_LOG}.1" 2>/dev/null
   : > "${SETUP_LOG}"
+  # header cuma informasi -> matikan trap ERR selama menulis (domain/xray
+  # belum ada di titik ini; cat/grep yang gagal bukan kegagalan instalasi)
+  local _et
+  _et="$(trap -p ERR)"
+  trap - ERR
   {
     printf '========== AUTOSCRIPT INSTALL LOG ==========\n'
-    printf 'Start    : %s\n' "$(date '+%F %T %Z')"
+    printf 'Start    : %s\n' "$(date '+%F %T %Z' 2>/dev/null || echo '-')"
     printf 'Host     : %s\n' "$(hostname 2>/dev/null || echo '-')"
-    printf 'OS       : %s\n' "${OS_Name:-$(grep -w PRETTY_NAME /etc/os-release 2>/dev/null | head -1 | cut -d= -f2- | tr -d '"')}"
-    printf 'Kernel   : %s\n' "${Kernel:-$(uname -r)}"
-    printf 'Arch     : %s\n' "${Arch:-$(uname -m)}"
-    printf 'IP       : %s\n' "${IP:-$(curl -sS ipv4.icanhazip.com 2>/dev/null)}"
-    printf 'Domain   : %s\n' "${domain:-$(cat /etc/xray/domain 2>/dev/null)}"
+    printf 'OS       : %s\n' "${OS_Name:-$(grep -w PRETTY_NAME /etc/os-release 2>/dev/null | head -1 | cut -d= -f2- | tr -d '"' || true)}"
+    printf 'Kernel   : %s\n' "${Kernel:-$(uname -r 2>/dev/null || true)}"
+    printf 'Arch     : %s\n' "${Arch:-$(uname -m 2>/dev/null || true)}"
+    printf 'IP       : %s\n' "${IP:-$(curl -sS ipv4.icanhazip.com 2>/dev/null || true)}"
+    printf 'Domain   : %s\n' "${domain:-$(cat /etc/xray/domain 2>/dev/null || true)}"
     printf 'Timezone : Asia/Jakarta\n'
     printf '============================================\n'
   } >> "${SETUP_LOG}"
+  [ -n "${_et}" ] && eval "${_et}"
   RUN_START=$(( $(wc -l < "${SETUP_LOG}" 2>/dev/null || echo 0) + 1 ))
+}
+
+# isi ulang baris Domain di header log setelah domain diketahui (set_domain)
+log_set_domain() {
+  local d="${1:-}"
+  [ -z "${d}" ] && [ -r /etc/xray/domain ] && d="$(cat /etc/xray/domain 2>/dev/null || true)"
+  [ -z "${d}" ] && return 0
+  local _et
+  _et="$(trap -p ERR)"
+  trap - ERR
+  sed -i "s|^Domain   :.*|Domain   : ${d}|" "${SETUP_LOG}" 2>/dev/null || true
+  [ -n "${_et}" ] && eval "${_et}"
+  return 0
 }
 
 log_fail() {
@@ -1309,6 +1328,7 @@ function install() {
   # --- fase 3: direktori, domain & sertifikat
   run_step "Prepare Directories"          prepare_directories
   run_step "Install Subdomain Server"     set_domain "${1:-}"
+  log_set_domain "${1:-}"
   run_step "Install SSL Subdomain Server" set_ssl
 
   # --- fase 4: core service
