@@ -458,6 +458,23 @@ load_real_data() {
   fi
   w_total=$(( w_ssh + w_vmess + w_vless + w_trojan ))
 
+  # --- lisensi: ambil dari register kalau /usr/bin/user atau /usr/bin/e
+  # belum ada (sama seperti welcome lama). IP yang belum terdaftar di
+  # register -> tampil "belum terdaftar" / "belum aktif".
+  if [ ! -s /usr/bin/user ] || [ ! -s /usr/bin/e ]; then
+    local reg ipv
+    ipv="$(cat /etc/xray/ipvps 2>/dev/null | tr -d ' \r\n')"
+    reg="$(curl -sk --max-time 6 "https://raw.githubusercontent.com/gemilangkinasih/autoscript/main/register" 2>/dev/null | grep -F "$ipv" | head -1)"
+    if [ -n "${reg}" ]; then
+      # format baris: ### NAMA TANGGAL IP
+      printf '%s\n' "$(printf '%s' "$reg" | awk '{print $2}')" > /usr/bin/user
+      printf '%s\n' "$(printf '%s' "$reg" | awk '{print $3}')" > /usr/bin/e
+    else
+      printf '%s\n' "belum terdaftar" > /usr/bin/user
+      printf '%s\n' "-" > /usr/bin/e
+    fi
+  fi
+
   # --- lisensi: tanggal kadaluarsa dari /usr/bin/e (jika ada)
   if [ -r /usr/bin/e ]; then
     local exp_date
@@ -470,13 +487,18 @@ load_real_data() {
         local diff=$(( (d1 - d2) / 86400 ))
         if (( diff < 0 )); then w_days="0"; w_state="expired"; else w_days="${diff}"; w_state="online"; fi
       else
-        w_days="-"; w_state="online"
+        w_days="-"; w_state="-"
       fi
     fi
   fi
   if [ -r /usr/bin/user ]; then
-    w_username="$(head -1 /usr/bin/user 2>/dev/null | tr -d ' \r')"
+    w_username="$(head -1 /usr/bin/user 2>/dev/null | tr -d '\r' | sed 's/^ *//;s/ *$//')"
     [ -z "${w_username}" ] && w_username="-"
+    if [ "${w_username}" = "belum terdaftar" ]; then
+      w_state="belum aktif"
+      w_expired="-"
+      w_days="-"
+    fi
   fi
 
   # --- trafik dari vnstat: deteksi interface otomatis (eth0 / ens3 / enp0s3 / ...)
@@ -591,7 +613,7 @@ lic() {  # $1 label, $2 nilai, $3 keterangan, $4 warna ket, $5 indeks
   # Lebar isi box lisensi 43; label 10 + ":" + spasi + nilai 13 + spasi = 26,
   # sisa 17 untuk keterangan supaya kolomnya lurus.
   printf -v lab '%-9s' "$1"
-  printf -v val '%-13s' "$2"
+  printf -v val '%-17s' "$2"
   g_box "$IND_LIC" "$W_LIC" "${UI_TXT}${lab}${UI_NC} ${UI_MUTED}:${UI_NC} ${UI_BOLD}${UI_TXT}${val}${UI_NC}${4}$3${UI_NC}"
 }
 lic "VERSION SC" "${w_version}"  "last update" "${UI_MUTED}" 0
