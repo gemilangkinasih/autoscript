@@ -245,11 +245,13 @@ STATE="/var/lib/iplimit"
 SESS="${STATE}/sessions.tsv"
 PORTIP="${STATE}/portip.tsv"
 LIMIT_DIR="/etc/kyt/limit/ssh/ip"
-CONF="/etc/sc-1forcr/iplit.conf"
+CONF="${TENDANG_CONF:-/etc/tendang/tendang.conf}"
+CONF_OLD="/etc/sc-1forcr/iplit.conf"
 DEFAULT_LIMIT=2
 
 MODE="detect"; BY="subnet"
 [ -r "${CONF}" ] && . "${CONF}" 2>/dev/null
+[ -r "${CONF}" ] || { [ -r "${CONF_OLD}" ] && . "${CONF_OLD}" 2>/dev/null; }
 MODE="${IPLIMIT_MODE:-detect}"
 BY="${IPLIMIT_BY:-subnet}"
 
@@ -260,6 +262,11 @@ subnet_of() {
 # bentuk pendek untuk kolom tabel: 140.213.x.x -> 140.213/16
 net_short() {
   printf '%s' "$1" | awk -F. '{printf "%s.%s/16", $1, $2}'
+}
+
+# kolom "jaringan": IPLIMIT_BY=ip -> tampilkan IP, subnet -> tampilkan /16
+net_disp() {
+  if [[ "${BY}" == "ip" ]]; then printf '%s' "$1"; else net_short "$1"; fi
 }
 
 limit_of() {
@@ -297,15 +304,17 @@ svc_state() {
 # ==================== KUMPULKAN DATA =======================================
 NOW=$(date +%s)
 declare -A U_NET=() U_IP=() U_AGE=() U_PORT=() U_NIP=() U_EXACT=() U_UNVER=()
+declare -A U_ALLIP=() U_ALLNET=() U_ALLAGE=() U_ALLPORT=() U_ALLCONF=()
 TOTAL=0; BADIP=0; OVER_USERS=""; GUESS_ONLY=0
 
 if [[ -s "${SESS}" ]]; then
   TMP="$(mktemp)"
-  # dedup: satu baris terbaru per user|subnet
+  # dedup: satu baris terbaru per user|ip|port.
+  # Sengaja BUKAN per subnet: supaya semua IP milik user tetap tampil
+  # (mis. 2 HP di jaringan berbeda), sementara jumlah yang dihitung untuk
+  # limit tetap dihitung per SUBNET di bawah.
   awk -F'\t' '{
-      n = split($2, o, ".")
-      sn = (n == 4) ? o[1] "." o[2] : $2
-      k = $1 "|" sn
+      k = $1 "|" $2 "|" $3
       if (($4 + 0) >= t[k]) { t[k] = $4 + 0; line[k] = $0 }
     } END { for (k in line) print line[k] }' "${SESS}" > "${TMP}" 2>/dev/null
 
@@ -320,6 +329,15 @@ if [[ -s "${SESS}" ]]; then
     U_PORT["${u}"]="${port}"
     U_EXACT["${u}"]="${conf:-guess}"
     [[ "${conf:-guess}" != "exact" ]] && U_UNVER["${u}"]=1
+
+    # simpan SETIAP sesi (bukan hanya yang terakhir) supaya semua IP bisa
+    # ditampilkan: satu user bisa punya 2 perangkat / 2 jaringan berbeda
+    U_ALLIP["${u}"]="${U_ALLIP[${u}]:-}|${ip}"
+    U_ALLNET["${u}"]="${U_ALLNET[${u}]:-}|$(subnet_of "${ip}")"
+    U_ALLAGE["${u}"]="${U_ALLAGE[${u}]:-}|$(human_age "${age}")"
+    U_ALLPORT["${u}"]="${U_ALLPORT[${u}]:-}|${port}"
+    U_ALLCONF["${u}"]="${U_ALLCONF[${u}]:-}|${conf:-guess}"
+
     TOTAL=$((TOTAL + 1))
   done < "${TMP}"
   rm -f "${TMP}"
@@ -391,17 +409,55 @@ else
     else
       stcol="${UI_OK}OK${UI_NC}"
     fi
-    # kolom tetap: user 15, ip 16, net 11, max 5, status 6 (berwarna), umur 5
+    # ----- susun daftar IP user ini (unik, urut sesuai kemunculan) -----
+    ip_list=""; net_list=""; age_list=""; conf_list=""; n_ip_u=0
+    declare -A seen_pair=()
+    IFS='|' read -r -a _ips  <<< "${U_ALLIP[${u}]:-}"
+    IFS='|' read -r -a _nets <<< "${U_ALLNET[${u}]:-}"
+    IFS='|' read -r -a _ages <<< "${U_ALLAGE[${u}]:-}"
+    IFS='|' read -r -a _confs <<< "${U_ALLCONF[${u}]:-}"
+    for ((k=0; k<${#_ips[@]}; k++)); do
+      cip="${_ips[k]}"
+      [[ -z "${cip}" ]] && continue
+      [[ -n "${seen_pair[${cip}]:-}" ]] && continue
+      seen_pair["${cip}"]=1
+      ip_list+="${cip}|"; net_list+="${_nets[k]:-}|"; age_list+="${_ages[k]:-}|"
+      conf_list+="${_confs[k]:-guess}|"; n_ip_u=$((n_ip_u + 1))
+    done
+
     ucell=$(printf '%-15s' "${u:0:15}")
-    ipcell=$(printf '%-15s' "${U_IP[${u}]:0:15}")
-    netcell=$(printf '%-9s' "$(net_short "${U_IP[${u}]}")")
     mx="${U_N[${u}]}/${U_LIM[${u}]}"
     [[ -n "${U_UNVER[${u}]:-}" ]] && mx="${mx}?"
     maxcell=$(printf '%-5s' "${mx:0:5}")
-    agecell=$(printf '%-5s' "${U_AGE[${u}]}")
     pad=$(( 5 - ${#st} )); (( pad < 0 )) && pad=0
     stcell="${stcol}$(printf '%*s' "${pad}" '')"
+
+    # IP pertama ditampilkan di baris utama
+    first_ip="${ip_list%%|*}"
+    first_net="${net_list%%|*}"
+    first_age="${age_list%%|*}"
+    ipcell=$(printf '%-15s' "${first_ip:0:15}")
+    netcell=$(printf '%-9s' "$(net_disp "${first_ip}")")
+    agecell=$(printf '%-5s' "${first_age:0:5}")
     g_box 0 "$W" "${txtrow}${ucell} ${UI_MUTED}${ipcell}${UI_NC} ${UI_ACC2}${netcell}${UI_NC} ${UI_VAL}${maxcell}${UI_NC} ${stcell} ${UI_MUTED}${agecell}${UI_NC}"
+
+    # ----- kalau ada lebih dari satu IP, tampilkan SEMUA IP di sub-baris -----
+    # (termasuk bila subnetnya sama: user perlu tahu IP mana saja yang dipakai)
+    if (( n_ip_u > 1 )); then
+      IFS='|' read -r -a _ipl  <<< "${ip_list}"
+      IFS='|' read -r -a _nxl  <<< "${net_list}"
+      IFS='|' read -r -a _agl  <<< "${age_list}"
+      IFS='|' read -r -a _cfl  <<< "${conf_list}"
+      for ((k=0; k<n_ip_u; k++)); do
+        sip="${_ipl[k]}"; [[ -z "${sip}" ]] && continue
+        sx="${_cfl[k]:-guess}"; [[ "${sx}" != "exact" ]] && sx="?" || sx="ok"
+        snet=$(printf '%-9s' "$(net_disp "${sip}")")
+        sage=$(printf '%-5s' "${agl[k]:0:5}")
+        mark="${UI_OK}ok${UI_NC}"
+        [[ "${sx}" == "?" ]] && mark="${UI_WARN}?${UI_NC} "
+        g_box 0 "$W" " ${UI_MUTED}└─ ip ${UI_VAL}$(printf '%-15s' "${sip:0:15}")${UI_NC} ${UI_ACC2}${snet}${UI_NC} ${mark} ${UI_MUTED}${sage}${UI_NC}"
+      done
+    fi
     idx=$((idx + 1))
   done
 fi
@@ -419,17 +475,17 @@ done
 row_ink 0 4; r1="${UI_TXT}"
 row_ink 2 4; r2="${UI_TXT}"
 g_top 0 "$W"
-g_box 0 "$W" "${r1}sesi aktif${UI_NC}${UI_MUTED}     : ${UI_NC}${UI_BOLD}${r1}${TOTAL}${UI_NC}"
-g_box 0 "$W" "${r1}user unik${UI_NC}${UI_MUTED}      : ${UI_NC}${UI_BOLD}${r1}${UNIQ}${UI_NC}"
+g_box 0 "$W" "${r1}sesi aktif${UI_NC}${UI_MUTED}      : ${UI_NC}${UI_BOLD}${r1}${TOTAL}${UI_NC}"
+g_box 0 "$W" "${r1}user unik${UI_NC}${UI_MUTED}       : ${UI_NC}${UI_BOLD}${r1}${UNIQ}${UI_NC}"
 if (( OVERN > 0 )); then
   g_box 0 "$W" "${r2}melebihi limit${UI_NC}${UI_MUTED}  : ${UI_NC}${UI_BAD}${UI_BOLD}${OVERN}${UI_NC}${UI_MUTED} ->${OVER_USERS}${UI_NC}"
 else
   g_box 0 "$W" "${r2}melebihi limit${UI_NC}${UI_MUTED}  : ${UI_NC}${UI_OK}${UI_BOLD}0${UI_NC}"
 fi
 if [[ "${MODE}" == "detect" ]]; then
-  g_box 0 "$W" "${r2}mode${UI_NC}${UI_MUTED}           : ${UI_NC}${UI_VAL}detect${UI_NC}${UI_MUTED} (tidak mengunci)${UI_NC}"
+  g_box 0 "$W" "${r2}mode${UI_NC}${UI_MUTED}            : ${UI_NC}${UI_VAL}detect${UI_NC}${UI_MUTED} (tidak mengunci)${UI_NC}"
 else
-  g_box 0 "$W" "${r2}mode${UI_NC}${UI_MUTED}           : ${UI_NC}${UI_WARN}${UI_BOLD}enforce${UI_NC}${UI_MUTED} (mengunci otomatis)${UI_NC}"
+  g_box 0 "$W" "${r2}mode${UI_NC}${UI_MUTED}            : ${UI_NC}${UI_WARN}${UI_BOLD}enforce${UI_NC}${UI_MUTED} (mengunci otomatis)${UI_NC}"
 fi
 g_bot 0 "$W"
 

@@ -115,6 +115,12 @@ wget -q -O /usr/bin/vmess "${REPO}files/vmessx" >/dev/null 2>&1
 wget -q -O /usr/bin/vless "${REPO}files/vlessx" >/dev/null 2>&1
 wget -q -O /usr/bin/trojan "${REPO}files/trojanx" >/dev/null 2>&1
 wget -q -O /usr/bin/tendang "${REPO}files/tendang" >/dev/null 2>&1
+
+# konfigurasi tendang punya file sendiri (tidak menumpang /etc/sc-1forcr).
+# Jangan ditimpa kalau sudah ada, supaya pengaturan pengguna tidak hilang.
+mkdir -p /etc/tendang
+[ -f /etc/tendang/tendang.conf ] || wget -q -O /etc/tendang/tendang.conf "${REPO}config/tendang.conf" >/dev/null 2>&1
+chmod 644 /etc/tendang/tendang.conf 2>/dev/null
 wget -q -O /usr/bin/keamanan "${REPO}files/keamanan" >/dev/null 2>&1
 chmod +x /usr/bin/vmess
 chmod +x /usr/bin/vless

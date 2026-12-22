@@ -35,7 +35,7 @@
 #    detect  -> hanya catat + notifikasi (default, AMAN, tidak mengunci)
 #    enforce -> kunci berjenjang (3x: 15 menit, 4x: permanen)
 #
-#  Konfigurasi: /etc/sc-1forcr/iplit.conf
+#  Konfigurasi: /etc/tendang/tendang.conf
 #    IPLIMIT_MODE=detect
 #    IPLIMIT_BY=subnet
 #    IPLIMIT_POLL=1
@@ -47,7 +47,49 @@
 #    IPLIMIT_PENDING_TTL=5      # umur antrean handshake (detik)
 # ============================================================================
 
-CONF="/etc/sc-1forcr/iplit.conf"
+# ---------------------------------------------------------------------------
+# Konfigurasi punya file sendiri (TIDAK menumpang file suite lain), supaya
+# aman diubah/di-reset tanpa menyentuh pengaturan lain di /etc/sc-1forcr.
+# ---------------------------------------------------------------------------
+CONF="${TENDANG_CONF:-/etc/tendang/tendang.conf}"
+
+if [ ! -r "$CONF" ]; then
+  mkdir -p "$(dirname "$CONF")" 2>/dev/null
+  cat > "$CONF" 2>/dev/null <<'EOC'
+# ============================================================================
+#  Konfigurasi tendang — Limit IP SSH
+#  Setelah mengubah file ini jalankan:  systemctl restart vsip
+# ============================================================================
+
+# mode:
+#   detect  = hanya mencatat + notifikasi Telegram (AMAN, tidak mengunci)
+#   enforce = mengunci otomatis (3x over -> 15 menit, 4x over -> permanen)
+IPLIMIT_MODE=detect
+
+# dasar pembanding limit:
+#   subnet = /16 (disarankan; rotasi IP operator seluler tidak dihitung dobel)
+#   ip     = alamat penuh (ketat, satu IP = satu perangkat)
+IPLIMIT_BY=subnet
+
+# kecepatan pemantauan
+IPLIMIT_POLL=1            # detik antar pengambilan data
+IPLIMIT_EVAL=30           # detik antar evaluasi limit
+
+# umur data
+IPLIMIT_TTL=600           # sesi yang port-nya masih AKTIF
+IPLIMIT_CLOSED_TTL=90     # sesi yang port-nya sudah tutup (reconnect cepat)
+IPLIMIT_PENDING_TTL=5     # antrean handshake (detik) sebelum dianggap batal
+
+# notifikasi Telegram (1 = kirim, 0 = diam)
+IPLIMIT_NOTIFY=1
+
+# 1 = hanya pemetaan yang terbukti pasti dihitung untuk pelanggaran
+# (anti salah kunci). Data lama yang belum pasti tetap DITAMPILKAN di cekssh
+# dengan tanda "?", tetapi tidak dipakai untuk mengunci.
+IPLIMIT_REQUIRE_EXACT=1
+EOC
+fi
+
 [ -r "$CONF" ] && . "$CONF"
 
 IPLIMIT_MODE="${IPLIMIT_MODE:-detect}"
@@ -374,11 +416,15 @@ sync_sessions() {
     done < "$SESS_DB"
   fi
 
-  # 3) dedup: user|subnet -> timestamp terbaru (reconnect menggantikan)
+  # 3) dedup per SESI (user + ip + port), BUKAN per subnet.
+  #    Alasannya: satu user sah punya 2 perangkat dengan IP berbeda dalam
+  #    subnet yang sama, dan itu harus tetap terlihat (cekssh menampilkan
+  #    semua IP). Penghitungan pelanggaran tetap dilakukan per SUBNET di
+  #    evaluate(), jadi beberapa IP dalam satu subnet tetap dihitung 1.
+  #    Reconnect lintas operator tidak lagi menghasilkan pelanggaran palsu
+  #    karena sesi yang port-nya sudah tutup hanya bertahan CLOSED_TTL (90s).
   awk -F'\t' '{
-      n = split($2, o, ".")
-      sn = (n == 4) ? o[1] "." o[2] : $2
-      k = $1 "|" sn
+      k = $1 "|" $2 "|" $3
       if (($4 + 0) >= t[k]) { t[k] = $4 + 0; line[k] = $0 }
     } END { for (k in line) print line[k] }' \
     "${SESS_DB}.new" > "${SESS_DB}.tmp" 2>/dev/null
