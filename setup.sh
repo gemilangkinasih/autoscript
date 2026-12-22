@@ -476,9 +476,11 @@ function print_success() {
 # tidak dibuang
 spin() {  # $1 teks, $2 detik, $3.. perintah
   local text="$1"; shift 2
+  local rc
   printf ' %s⠿%s %s%s%s\n' "${UI_ACC}" "${UI_NC}" "${UI_MUTED}" "${text}" "${UI_NC}"
   run_log "$@"
-  if (( $? != 0 )); then log_fail "$*"; fi
+  rc=$?                     # simpan dulu: (($? )) menimpa nilai $?
+  (( rc != 0 )) && log_fail "$* (exit ${rc})"
   return 0
 }
 
@@ -488,11 +490,11 @@ mkdir -p /etc/xray
 curl -s ipv4.icanhazip.com > /etc/xray/ipvps
 touch /etc/xray/domain
 mkdir -p /var/log/xray
-chown www-data:www-data /var/log/xray
-chmod -R 777 /var/log/xray
-chmod +x /var/log/xray
-touch /var/log/xray/access.log
-touch /var/log/xray/error.log
+touch /var/log/xray/access.log /var/log/xray/error.log
+# file dibuat dulu, baru chown/chmod -> user service (www-data) bisa menulis
+chown -R www-data:www-data /var/log/xray
+chmod 755 /var/log/xray
+chmod 644 /var/log/xray/access.log /var/log/xray/error.log
 mkdir -p /var/lib/kyt
 tanggal=`date -d "0 days" +"%d-%m-%Y - %X" `
 OS_Name=$( cat /etc/os-release | grep -w PRETTY_NAME | head -n1 | sed 's/PRETTY_NAME//g' | sed 's/=//g' | sed 's/"//g' )
@@ -792,11 +794,13 @@ mkdir -p /etc/limit/vless
 mkdir -p /etc/limit/trojan
 mkdir -p /etc/limit/ssh
 mkdir -p /etc/user-create
-chmod -R 777 /var/log/xray
-chmod +x /var/log/xray
 touch /etc/xray/domain
 touch /var/log/xray/access.log
 touch /var/log/xray/error.log
+# izin log harus bisa ditulis user service (www-data) -> hindari xray exit 23
+chown -R www-data:www-data /var/log/xray
+chmod 755 /var/log/xray
+chmod 644 /var/log/xray/access.log /var/log/xray/error.log
 touch /etc/vmess/.vmess.db
 touch /etc/vless/.vless.db
 touch /etc/trojan/.trojan.db
@@ -824,6 +828,12 @@ wget -O /etc/xray/config.json "${REPO}config/config.json"
 systemctl stop xray 2>/dev/null || true
 wget -O /usr/local/bin/xray "${REPO}files/xray"
 chmod +x /usr/local/bin/xray
+# izin log & runtime dir: kalau tidak, xray exit 23 (gagal buka access.log)
+mkdir -p /var/log/xray /run/xray
+touch /var/log/xray/access.log /var/log/xray/error.log
+chown -R www-data:www-data /var/log/xray /run/xray
+chmod 755 /var/log/xray /run/xray
+chmod 644 /var/log/xray/access.log /var/log/xray/error.log
 systemctl restart xray 2>/dev/null || true
 wget -O /etc/systemd/system/runn.service "${REPO}files/runn.service"
 print_success "Install Xray"
@@ -892,7 +902,8 @@ debconf-set-selections <<<"keyboard-configuration keyboard-configuration/xkb-key
 cd
 cat > /etc/systemd/system/rc-local.service <<-END
 [Unit]
-Description=/etc/rc.local
+Description=Rc Local Service
+Documentation=https://t.me/gemilangkinasih
 ConditionPathExists=/etc/rc.local
 
 [Service]
@@ -1053,9 +1064,9 @@ curl -sL "$gotop_link" -o /tmp/gotop.deb
 dpkg -i /tmp/gotop.deb
 
 dd if=/dev/zero of=/swapfile bs=1024 count=2097152
-mkswap /swapfile
 chown root:root /swapfile
 chmod 0600 /swapfile
+mkswap /swapfile
 swapon /swapfile
 sed -i '$ i\/swapfile swap swap defaults 0 0' /etc/fstab
 
@@ -1116,7 +1127,8 @@ chmod 644 /root/udp/config.json
 if [ -z "$1" ]; then
 cat > /etc/systemd/system/udp-custom.service << EOF
 [Unit]
-Description=UDP Custom by GemilangKinasih
+Description=UDP Custom Service
+Documentation=https://t.me/gemilangkinasih
 
 [Service]
 User=root
@@ -1133,7 +1145,8 @@ else
 
 cat > /etc/systemd/system/udp-custom.service << EOF
 [Unit]
-Description=UDP Custom by GemilangKinasih
+Description=UDP Custom Service
+Documentation=https://t.me/gemilangkinasih
 
 [Service]
 User=root

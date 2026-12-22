@@ -1,5 +1,6 @@
 [Unit]
-Description=Automatically
+Description=Runn Directory Service
+Documentation=https://t.me/gemilangkinasih
 After=network.target
 
 [Service]

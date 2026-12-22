@@ -1,5 +1,5 @@
 [Unit]
-Description=WebSocket
+Description=WebSocket Proxy Service
 Documentation=https://t.me/gemilangkinasih
 After=syslog.target network-online.target
 

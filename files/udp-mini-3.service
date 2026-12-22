@@ -1,5 +1,5 @@
 [Unit]
-Description=UDP 7300
+Description=UDP Mini Service (7300)
 Documentation=https://t.me/gemilangkinasih
 After=syslog.target network-online.target
 

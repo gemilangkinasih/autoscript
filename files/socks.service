@@ -1,5 +1,5 @@
 [Unit]
-Description=Python Proxy DragonTunneling
+Description=Socks Proxy Service
 Documentation=https://t.me/gemilangkinasih
 After=network.target nss-lookup.target
 
