@@ -30,7 +30,8 @@
 #    IPLIMIT_BY=subnet
 #    IPLIMIT_POLL=2
 #    IPLIMIT_EVAL=30
-#    IPLIMIT_TTL=600
+#    IPLIMIT_TTL=600          # umur sesi aktif
+#    IPLIMIT_CLOSED_TTL=90    # umur sesi yang sudah tertutup
 #    IPLIMIT_NOTIFY=1
 #    IPLIMIT_DEVICE_AWARE=1   # 1 = satu subnet dihitung sekali walau banyak IP
 # ============================================================================
@@ -42,7 +43,8 @@ IPLIMIT_MODE="${IPLIMIT_MODE:-detect}"
 IPLIMIT_BY="${IPLIMIT_BY:-subnet}"
 IPLIMIT_POLL="${IPLIMIT_POLL:-2}"
 IPLIMIT_EVAL="${IPLIMIT_EVAL:-30}"
-IPLIMIT_TTL="${IPLIMIT_TTL:-600}"
+IPLIMIT_TTL="${IPLIMIT_TTL:-600}"            # umur sesi AKTIF
+IPLIMIT_CLOSED_TTL="${IPLIMIT_CLOSED_TTL:-90}"  # umur sesi yang port-nya sudah tutup
 IPLIMIT_NOTIFY="${IPLIMIT_NOTIFY:-1}"
 IPLIMIT_LOG="${IPLIMIT_LOG:-/var/log/iplimit-ssh.log}"
 IPLIMIT_STATE="${IPLIMIT_STATE:-/var/lib/iplimit}"
@@ -238,16 +240,17 @@ delta_bind() {
 # ---------------------------------------------------------------------------
 sync_sessions() {
   PORT_IP=()
-  local p ip ts
+  local p ip _ts
   while IFS=$'\t' read -r p ip _ts; do
     [ -n "$p" ] && [ -n "$ip" ] && PORT_IP["$p"]="$ip"
   done < "$PORTIP_DB"
 
-  local now cutoff n=0 u
+  local now cutoff_active cutoff_closed n=0 u
   now=$(date +%s)
-  cutoff=$(( now - IPLIMIT_TTL ))
+  cutoff_active=$(( now - IPLIMIT_TTL ))
+  cutoff_closed=$(( now - IPLIMIT_CLOSED_TTL ))
 
-  # 1) sesi yang port-nya MASIH aktif -> catat (user dari auth.log)
+  # 1) sesi yang port-nya MASIH aktif -> selalu dihitung (batas TTL aktif)
   : > "${SESS_DB}.new"
   for p in "${!ACTIVE_PORT[@]}"; do
     u="${PORT_USER[$p]:-}"
@@ -258,23 +261,30 @@ sync_sessions() {
     n=$((n+1))
   done
 
-  # 2) port yang sudah tutup tapi punya pasangan IP: tetap simpan selama TTL
-  #    (supaya hitungan tidak langsung hilang saat user reconnect)
-  local prev_user prev_ip prev_port prev_ts
+  # 2) sesi lama (port sudah tutup): hanya disimpan sebentar (CLOSED_TTL)
+  #    supaya reconnect cepat tidak hilang, tapi tidak menumpuk jadi 2 subnet.
+  local pu pip pp pts
   if [ -f "$SESS_DB" ]; then
-    while IFS=$'\t' read -r prev_user prev_ip prev_port prev_ts; do
-      [ -z "$prev_user" ] && continue
-      [ -z "$prev_ip" ] && continue
-      [ "${prev_ts:-0}" -ge "$cutoff" ] || continue
-      # jangan dobel kalau port masih aktif (sudah ditulis di langkah 1)
-      [ -n "${ACTIVE_PORT[$prev_port]:-}" ] && continue
-      printf '%s\t%s\t%s\t%s\n' "$prev_user" "$prev_ip" "$prev_port" "$prev_ts" >> "${SESS_DB}.new"
+    while IFS=$'\t' read -r pu pip pp pts; do
+      [ -z "$pu" ] && continue
+      [ -z "$pip" ] && continue
+      [ "${pts:-0}" -ge "$cutoff_active" ] || continue
+      [ "${pts:-0}" -ge "$cutoff_closed" ] || continue
+      [ -n "${ACTIVE_PORT[$pp]:-}" ] && continue     # sudah ditulis di langkah 1
+      printf '%s\t%s\t%s\t%s\n' "$pu" "$pip" "$pp" "$pts" >> "${SESS_DB}.new"
       n=$((n+1))
     done < "$SESS_DB"
   fi
 
-  # dedup: user|ip -> timestamp terbaru
-  awk -F'\t' '{k=$1"|"$2; if($4+0>=t[k]){t[k]=$4+0; line[k]=$0}} END{for(k in line) print line[k]}' \
+  # 3) dedup: user|subnet -> timestamp terbaru
+  #    (satu user hanya menyumbang 1 baris per subnet; reconnect menggantikan)
+  awk -F'\t' '{
+      ip=$2
+      n=split(ip,o,".")
+      sn=(n==4) ? o[1]"."o[2] : ip
+      k=$1"|"sn
+      if (($4+0) >= t[k]) { t[k]=$4+0; line[k]=$0 }
+    } END { for (k in line) print line[k] }' \
     "${SESS_DB}.new" > "${SESS_DB}.tmp" 2>/dev/null
   mv -f "${SESS_DB}.tmp" "$SESS_DB" 2>/dev/null || : > "$SESS_DB"
   rm -f "${SESS_DB}.new"
@@ -344,7 +354,7 @@ evaluate() {
 
       if [ "$IPLIMIT_MODE" = "enforce" ]; then
         if (( c >= 4 )); then
-          if ! passwd -S "$u" 2>/dev/null | grep -q '^[^:]*: L '; then
+          if ! passwd -S "$u" 2>/dev/null | grep -q ' L '; then
             passwd -l "$u" >/dev/null 2>&1
             printf '%s\t%s\n' "$u" "$now" >> "$LOCK_DB"
             notify "$u" "$n" "$lim" "lock permanen"
