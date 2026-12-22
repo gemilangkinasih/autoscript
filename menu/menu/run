@@ -6,8 +6,8 @@
 # ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
 # ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
 # ============================================================================
-#  run — INFORMATION YOUR SERVER SYSTEMS
-#  Tampilan kotak bergradasi (tema SC), status berwarna, kolom presisi.
+#  run — INFORMASI SERVER & STATUS LAYANAN
+#  Tampilan kotak bergradasi (tema SC). Kolom nama & status selalu sejajar.
 # ============================================================================
 
 if [ -r /etc/sc-1forcr/tema.sh ]; then
@@ -23,89 +23,107 @@ KERNEL=$(uname -r 2>/dev/null)
 OSNAME=$(grep -w PRETTY_NAME /etc/os-release 2>/dev/null | head -1 | cut -d= -f2- | tr -d '"')
 
 # ------------------------------ status layanan -----------------------------
-svc_on() {  # $1 = nama unit -> 0 kalau active
+svc_on() {  # $1 = nama unit -> 0 kalau aktif
   systemctl is-active --quiet "$1" 2>/dev/null
 }
 
-st_badge() {  # $1 = "on" | "off" -> badge berwarna (lebar tetap 9)
+# badge status, lebar tampak selalu 9 karakter ("● AKTIF " / "● MATI  ")
+badge_of() {  # $1 = on|off
   if [ "$1" = "on" ]; then
-    printf '%s● ONLINE %s' "${UI_OK}" "${UI_NC}"
+    printf '%s● AKTIF %s' "${UI_OK}" "${UI_NC}"
   else
-    printf '%s● OFF    %s' "${UI_BAD}" "${UI_NC}"
+    printf '%s● MATI  %s' "${UI_BAD}" "${UI_NC}"
   fi
 }
 
-svc_row() {  # $1 label  $2 unit  (atau "-" = selalu on)
+# baris layanan: nama rata kiri (lebar 26), status di kolom yang sama
+svc_row() {  # $1 = nama tampilan, $2 = nama unit
   local label="$1" unit="$2" ok="off"
-  if [ "$unit" = "-" ]; then ok="on"
-  elif svc_on "$unit"; then ok="on"; fi
-  local badge
-  badge="$(st_badge "$ok")"
-  g_box 0 "$SC_W" "${UI_LABEL}$(printf '%-20s' "$label")${UI_NC} ${badge}"
+  svc_on "$unit" && ok="on"
+  g_box 0 "$SC_W" "${UI_LABEL}$(printf '%-26s' "$label")${UI_NC}$(badge_of "$ok")"
 }
 
-# ------------------------------ BARIS INFO ---------------------------------
-info_row() {  # $1 label  $2 nilai
-  g_box 0 "$SC_W" "${UI_LABEL}$(printf '%-10s' "$1")${UI_NC}${UI_MUTED} : ${UI_NC}${UI_VAL}$2${UI_NC}"
+# judul kelompok (di dalam kotak)
+svc_group() {  # $1 = judul
+  g_box 0 "$SC_W" "${UI_ACC2}${UI_BOLD}$1${UI_NC}"
+}
+
+# baris info sistem: label rata kiri (11) lalu nilai
+info_row() {  # $1 = label, $2 = nilai
+  g_box 0 "$SC_W" "${UI_LABEL}$(printf '%-11s' "$1")${UI_NC}${UI_MUTED}: ${UI_NC}${UI_VAL}$2${UI_NC}"
 }
 
 # ============================== RENDER =====================================
 clear
-sc_banner "INFORMATION YOUR SERVER SYSTEMS"
+sc_banner "INFORMASI SERVER"
 
 sc_menu_open
-info_row "SYSTEM" "$OSNAME"
+info_row "Sistem" "$OSNAME"
 info_row "IP VPS" "$IPVPS"
 info_row "ISP" "$ISP"
-info_row "DOMAIN" "$domain"
-info_row "KERNEL" "$KERNEL"
-g_sep 0 "$SC_W"
-
-# ringkasan jumlah layanan online
-TOTAL_SVC=0
-TOTAL_ON=0
-for u in xray nginx haproxy dropbear ssh sshd ws vsip vmip vlip vtrip \
-         udp-mini-1 udp-mini-2 udp-mini-3 udp-custom cron rc-local \
-         openvpn-server@server-tcp openvpn-server@server-udp; do
-  TOTAL_SVC=$((TOTAL_SVC + 1))
-  svc_on "$u" && TOTAL_ON=$((TOTAL_ON + 1))
-done
-g_box 0 "$SC_W" "${UI_LABEL}LAYANAN AKTIF${UI_NC}${UI_MUTED}      : ${UI_NC}${UI_VAL}${TOTAL_ON}${UI_NC}${UI_MUTED} / ${UI_NC}${UI_VAL}${TOTAL_SVC}${UI_NC}"
+info_row "Domain" "$domain"
+info_row "Kernel" "$KERNEL"
 sc_menu_close
 
+# hitung layanan aktif (unit unik)
+UNIT_LIST="xray nginx haproxy dropbear ssh ws vsip vmip vlip vtrip
+           udp-mini-1 udp-mini-2 udp-mini-3 udp-custom cron rc-local
+           openvpn-server@server-tcp openvpn-server@server-udp"
+TOTAL_UNIT=0
+AKTIF_UNIT=0
+for u in $UNIT_LIST; do
+  TOTAL_UNIT=$((TOTAL_UNIT + 1))
+  svc_on "$u" && AKTIF_UNIT=$((AKTIF_UNIT + 1))
+done
+
 printf '\n'
-sc_banner "INFORMATION ALL SERVICE SERVER SYSTEM"
+sc_banner "STATUS LAYANAN SERVER"
 
 sc_menu_open
-svc_row "SSH / TUN"       "ssh"
-svc_row "SSH UDP"         "udp-custom"
-svc_row "OpenVPN TCP"     "openvpn-server@server-tcp"
-svc_row "OpenVPN UDP"     "openvpn-server@server-udp"
-svc_row "WS ePRO"         "ws"
-svc_row "BadVPN 7100"     "udp-mini-1"
-svc_row "BadVPN 7200"     "udp-mini-2"
-svc_row "BadVPN 7300"     "udp-mini-3"
-svc_row "Dropbear"        "dropbear"
-svc_row "Haproxy"         "haproxy"
-svc_row "Crons"           "cron"
-svc_row "Nginx"           "nginx"
-svc_row "Xray Vmess"      "xray"
-svc_row "Xray Vless"      "xray"
-svc_row "Xray Trojan"     "xray"
-svc_row "Limit IP SSH"    "vsip"
-svc_row "Limit IP Vmess"  "vmip"
-svc_row "Limit IP Vless"  "vlip"
-svc_row "Limit IP Trojan" "vtrip"
-svc_row "Limit Quota Vm"  "limitvmess"
-svc_row "Limit Quota Vl"  "limitvless"
-svc_row "Limit Quota Tr"  "limittrojan"
+g_box 0 "$SC_W" "${UI_LABEL}$(printf '%-15s' "Layanan aktif")${UI_NC}${UI_MUTED}: ${UI_NC}${UI_OK}$(printf '%s' "${AKTIF_UNIT}")${UI_NC}${UI_MUTED} dari ${UI_NC}${UI_VAL}${TOTAL_UNIT}${UI_NC}"
 g_sep 0 "$SC_W"
-svc_row "Iptables"        "netfilter-persistent"
-svc_row "RClocal"         "rc-local"
-svc_row "Autoreboot"      "cron"
+
+svc_group "SSH & TUNNEL"
+svc_row "SSH (port 22)"        "ssh"
+svc_row "SSH UDP (udp-custom)" "udp-custom"
+svc_row "Dropbear"             "dropbear"
+svc_row "WebSocket (ws)"       "ws"
+svc_row "OpenVPN TCP"          "openvpn-server@server-tcp"
+svc_row "OpenVPN UDP"          "openvpn-server@server-udp"
+svc_row "BadVPN 7100"          "udp-mini-1"
+svc_row "BadVPN 7200"          "udp-mini-2"
+svc_row "BadVPN 7300"          "udp-mini-3"
+
+g_sep 0 "$SC_W"
+svc_group "XRAY"
+svc_row "Xray VMESS"           "xray"
+svc_row "Xray VLESS"           "xray"
+svc_row "Xray TROJAN"          "xray"
+
+g_sep 0 "$SC_W"
+svc_group "LIMIT IP"
+svc_row "Limit IP SSH"         "vsip"
+svc_row "Limit IP VMESS"       "vmip"
+svc_row "Limit IP VLESS"       "vlip"
+svc_row "Limit IP TROJAN"      "vtrip"
+
+g_sep 0 "$SC_W"
+svc_group "LIMIT KUOTA"
+svc_row "Kuota VMESS"          "limitvmess"
+svc_row "Kuota VLESS"          "limitvless"
+svc_row "Kuota TROJAN"         "limittrojan"
+
+g_sep 0 "$SC_W"
+svc_group "SISTEM"
+svc_row "Nginx"                "nginx"
+svc_row "HAProxy"              "haproxy"
+svc_row "Cron"                 "cron"
+svc_row "Iptables"             "netfilter-persistent"
+svc_row "RC Local"             "rc-local"
+svc_row "Autoreboot"           "cron"
 sc_menu_close
 
 printf '\n'
-printf ' %sPress x or [ Ctrl+C ] • To-Exit%s\n' "${UI_MUTED}" "${UI_NC}"
-read -n 1 -s -r -p " Press any key to back on menu"
+printf ' %sTekan tombol apa saja untuk kembali%s\n' "${UI_MUTED}" "${UI_NC}"
+read -n 1 -s -r -p ""
 echo
