@@ -8,51 +8,263 @@
 
 rm -rf "$0" 2>/dev/null
 
-red="\033[1;31m"
-green="\033[0;32m"
-yellow="\033[33m"
-blue="\033[94m"
-title="\033[40;1;37m"
-nc="\033[0m"
-error="${red}[ERROR]${nc}"
+
+# ==================== MESIN WARNA (tema SC, sama dengan welcome) =============
+UI_MODE=""
+UI_NC=""; UI_BOLD=""
+UI_LABEL=""; UI_VAL=""; UI_MUTED=""; UI_OK=""; UI_WARN=""; UI_BAD=""; UI_ACC=""; UI_ACC2=""; UI_INK=""; UI_TXT=""
+UI_BW=0; UI_W=0
+UI_R=0; UI_G=0; UI_B=0; UI_L=0; UI_N16=37
+UI_TMP=""; UI_GRAD=(); UI_GRAD_BG=(); UI_GRAD_KEY=""
+
+UI_SR=(0 41 150 255)
+UI_SG=(229 121 70 64)
+UI_SB=(255 255 255 170)
+UI_16_CODE=(31 32 33 34 35 36 37 90 91 92 93 94 95 96 97)
+UI_16_R=(205 0 205 0 205 0 229 127 255 0 255 92 255 0 255)
+UI_16_G=(0 205 205 0 0 205 229 127 0 255 255 92 0 255 255)
+UI_16_B=(0 0 0 238 205 205 229 127 0 0 0 255 255 255 255)
+
+SETUP_COLOR_MODE=""
+for _arg in "$@"; do
+  case "${_arg}" in truecolor|256|16|none) SETUP_COLOR_MODE="${_arg}" ;; esac
+done
+unset _arg
+
+ui_color_mode_auto() {
+  if [[ -n "${NO_COLOR:-}" ]]; then printf 'none'; return 0; fi
+  case "${TERM:-}" in
+    ''|dumb|linux|vt100|vt102|vt220|ansi|cons25) printf '16' ;;
+    screen*) if [[ -n "${TMUX:-}" ]]; then printf 'truecolor'; else printf '256'; fi ;;
+    *) printf 'truecolor' ;;
+  esac
+}
+
+ui_color_mode() {
+  local forced=""
+  if [[ -n "${SETUP_COLOR_MODE}" ]]; then printf '%s' "${SETUP_COLOR_MODE}"; return 0; fi
+  if [[ -r /etc/sc-1forcr/menu-color ]]; then
+    forced="$(tr -cd 'a-z0-9' < /etc/sc-1forcr/menu-color || true)"
+  fi
+  case "${forced}" in
+    truecolor|256|16|none) printf '%s' "${forced}" ;;
+    *) ui_color_mode_auto ;;
+  esac
+}
+
+ui_cube_level() {
+  local v="$1"
+  if (( v < 48 )); then UI_L=0; elif (( v < 115 )); then UI_L=1; else UI_L=$(( (v - 35) / 40 )); fi
+}
+
+ui_nearest16() {
+  local r="$1" g="$2" b="$3" i d dr dg db best=0 bestd=-1
+  for ((i=0; i<${#UI_16_CODE[@]}; i++)); do
+    dr=$(( r - UI_16_R[i] )); dg=$(( g - UI_16_G[i] )); db=$(( b - UI_16_B[i] ))
+    d=$(( dr * dr + dg * dg + db * db ))
+    if (( bestd < 0 || d < bestd )); then bestd="${d}"; best="${i}"; fi
+  done
+  UI_N16="${UI_16_CODE[best]}"
+}
+
+ui_color_to() {
+  local __var="$1" r="$2" g="$3" b="$4" layer="${5:-38}" lr lg lb
+  case "${UI_MODE}" in
+    truecolor) printf -v "${__var}" '\033[%d;2;%d;%d;%dm' "${layer}" "${r}" "${g}" "${b}" ;;
+    256)
+      ui_cube_level "${r}"; lr="${UI_L}"
+      ui_cube_level "${g}"; lg="${UI_L}"
+      ui_cube_level "${b}"; lb="${UI_L}"
+      printf -v "${__var}" '\033[%d;5;%dm' "${layer}" "$(( 16 + 36 * lr + 6 * lg + lb ))" ;;
+    16)
+      ui_nearest16 "${r}" "${g}" "${b}"
+      if [[ "${layer}" == "48" ]]; then
+        printf -v "${__var}" '\033[%dm' "$(( UI_N16 + 10 ))"
+      else
+        printf -v "${__var}" '\033[%dm' "${UI_N16}"
+      fi ;;
+    *) printf -v "${__var}" '%s' '' ;;
+  esac
+}
+
+ui_grad_rgb() {
+  local pos="$1" nseg seg f
+  nseg=$(( ${#UI_SR[@]} - 1 ))
+  seg=$(( pos * nseg / 1000 ))
+  if (( seg >= nseg )); then seg=$(( nseg - 1 )); fi
+  f=$(( pos * nseg - seg * 1000 ))
+  UI_R=$(( UI_SR[seg] + (UI_SR[seg + 1] - UI_SR[seg]) * f / 1000 ))
+  UI_G=$(( UI_SG[seg] + (UI_SG[seg + 1] - UI_SG[seg]) * f / 1000 ))
+  UI_B=$(( UI_SB[seg] + (UI_SB[seg + 1] - UI_SB[seg]) * f / 1000 ))
+}
+
+ui_init() {
+  UI_MODE="$(ui_color_mode)"
+  if [[ "${UI_MODE}" == "none" ]]; then UI_NC=""; UI_BOLD=""; else UI_NC=$'\033[0m'; UI_BOLD=$'\033[1m'; fi
+  ui_color_to UI_LABEL 128 146 178
+  ui_color_to UI_VAL 236 242 255
+  ui_color_to UI_MUTED 88 100 128
+  ui_color_to UI_OK 0 230 118
+  ui_color_to UI_WARN 255 196 0
+  ui_color_to UI_BAD 255 82 82
+  ui_color_to UI_ACC 0 229 255
+  ui_color_to UI_ACC2 190 110 255
+  ui_color_to UI_INK 12 14 32
+  if [[ "${UI_MODE}" == "16" ]]; then UI_INK=$'\033[30m'; fi
+  UI_GRAD_KEY=""
+  return 0
+}
+
+ui_prepare() {
+  local bw="$1" i pos key
+  if (( bw < 12 )); then bw=12; fi
+  if [[ -z "${UI_MODE}" ]]; then ui_init; fi
+  UI_BW="${bw}"
+  key="${UI_MODE}:${bw}"
+  [[ "${UI_GRAD_KEY}" == "${key}" ]] && return 0
+  UI_GRAD=(); UI_GRAD_BG=()
+  for ((i=0; i<bw; i++)); do
+    pos=$(( i * 1000 / (bw - 1) ))
+    ui_grad_rgb "${pos}"
+    ui_color_to "UI_GRAD[${i}]" "${UI_R}" "${UI_G}" "${UI_B}"
+    ui_color_to "UI_GRAD_BG[${i}]" "${UI_R}" "${UI_G}" "${UI_B}" 48
+  done
+  UI_GRAD_KEY="${key}"
+  return 0
+}
+
+ui_width() {
+  local LC_ALL=C s="$1" re=$'\033''\[[0-9;]*m' cont
+  while [[ "${s}" =~ ${re} ]]; do s="${s//"${BASH_REMATCH[0]}"/}"; done
+  cont="${s//[^$'\x80'-$'\xbf']/}"
+  UI_W=$(( ${#s} - ${#cont} ))
+}
+
+ui_pad() {
+  local n="$1"
+  if (( n < 0 )); then n=0; fi
+  printf -v UI_TMP '%*s' "${n}" ''
+}
+
+# --- gaya kotak (lebar 51, sudut ╭╮╰╯, gradasi cyan->pink) ---
+W=48
+g_top() {
+  local title="${1:-}" i out tcol tlen=0
+  ui_prepare "$(( W + 2 ))"
+  out=" ${UI_GRAD[0]}╭"
+  if [[ -n "${title}" ]]; then
+    local seg=" ${title} "; tlen=${#seg}; tcol=2
+    for ((i=1; i<=W; i++)); do
+      if (( i >= tcol && i < tcol + tlen )); then
+        out+="${UI_GRAD[i]}${UI_BOLD}${seg:i-tcol:1}${UI_NC}"
+      else
+        out+="${UI_GRAD[i]}─"
+      fi
+    done
+  else
+    for ((i=1; i<=W; i++)); do out+="${UI_GRAD[i]}─"; done
+  fi
+  out+="${UI_GRAD[W+1]}╮${UI_NC}"
+  printf '%s\n' "${out}"
+}
+g_bot() {
+  local i out
+  ui_prepare "$(( W + 2 ))"
+  out=" ${UI_GRAD[0]}╰"
+  for ((i=1; i<=W; i++)); do out+="${UI_GRAD[i]}─"; done
+  out+="${UI_GRAD[W+1]}╯${UI_NC}"
+  printf '%s\n' "${out}"
+}
+g_sep() {
+  local i out
+  ui_prepare "$(( W + 2 ))"
+  out=" ${UI_GRAD[0]}├"
+  for ((i=1; i<=W; i++)); do out+="${UI_GRAD[i]}─"; done
+  out+="${UI_GRAD[W+1]}┤${UI_NC}"
+  printf '%s\n' "${out}"
+}
+g_box() {
+  local content="${1# }" pad
+  ui_prepare "$(( W + 2 ))"
+  ui_width " ${content} "
+  pad=$(( W - UI_W ))
+  (( pad < 0 )) && pad=0
+  ui_pad "${pad}"
+  printf ' %s│%s %s %s%s│%s\n' "${UI_GRAD[0]}" "${UI_NC}" "${content}" "${UI_TMP}" "${UI_GRAD[W+1]}" "${UI_NC}"
+}
+g_box_center() {
+  local content="${1# }" left right
+  ui_prepare "$(( W + 2 ))"
+  ui_width " ${content} "
+  left=$(( (W - UI_W) / 2 ))
+  (( left < 0 )) && left=0
+  right=$(( W - UI_W - left ))
+  (( right < 0 )) && right=0
+  ui_pad "${left}"; local lpad="${UI_TMP}"
+  ui_pad "${right}"; local rpad="${UI_TMP}"
+  printf ' %s│%s%s %s %s%s│%s\n' "${UI_GRAD[0]}" "${UI_NC}" "${lpad}" "${content}" "${rpad}" "${UI_GRAD[W+1]}" "${UI_NC}"
+}
+row_ink() {
+  local idx="$1" total="$2" pos r g b
+  (( total < 2 )) && total=2
+  pos=$(( idx * 1000 / (total - 1) ))
+  ui_grad_rgb "${pos}"
+  r=$(( UI_R + (255 - UI_R) * 62 / 100 ))
+  g=$(( UI_G + (255 - UI_G) * 62 / 100 ))
+  b=$(( UI_B + (255 - UI_B) * 62 / 100 ))
+  ui_color_to UI_TXT "${r}" "${g}" "${b}"
+}
+g_rule_footer() {
+  local i out
+  ui_prepare "$(( W + 2 ))"
+  out=" "
+  for ((i=1; i<=W; i++)); do out+="${UI_GRAD[i]}─"; done
+  out+=" "
+  printf '%s\n' "${out}"
+}
+ui_init
 
 apt install curl
 apt install at
 IP=$( curl -sS ipv4.icanhazip.com )
 clear
-echo -e "${yellow}──────────────────────────────────────────${nc}"
-echo -e "${title}            AUTOSCRIPT PREMIUM            ${nc}"
-echo -e "${yellow}──────────────────────────────────────────${nc}"
-echo -e "Developer : Gemilang Kinasih | ${green}Latest Edition${nc}"
-echo -e "Copyright : (C) $(date +%Y)"
-echo -e "OS Support: Debian & Ubuntu"
-echo -e "${yellow}──────────────────────────────────────────${nc}"
-echo -e ""
+ui_prepare "$(( 48 + 2 ))"
+g_top
+row_ink 0 3
+g_box_center "${UI_TXT}${UI_BOLD}AUTOSCRIPT PREMIUM${UI_NC}"
+row_ink 1 3
+g_box_center "${UI_MUTED}installer${UI_NC} ${UI_MUTED}•${UI_NC} ${UI_VAL}v2.4${UI_NC}"
+g_sep
+g_box " ${UI_LABEL}Developer ${UI_NC}${UI_MUTED}:${UI_NC} ${UI_VAL}${UI_BOLD}Gemilang Kinasih | ${UI_OK}Latest Edition${UI_NC}"
+g_box " ${UI_LABEL}Copyright ${UI_NC}${UI_MUTED}:${UI_NC} ${UI_VAL}(C) $(date +%Y)${UI_NC}"
+g_box " ${UI_LABEL}OS Support${UI_NC}${UI_MUTED}:${UI_NC} ${UI_VAL}Debian & Ubuntu${UI_NC}"
+g_bot
+printf '\n'
 
 if [[ $( uname -m | awk '{print $1}' ) == "x86_64" ]]; then
-    echo -e "Supports your OS ( ${green}$( uname -m )${nc} )"
+    printf ' %s✓%s Supports your OS ( %s%s%s )\n' "${UI_OK}" "${UI_NC}" "${UI_OK}" "$( uname -m )" "${UI_NC}"
 else
-    echo -e "Does not Support your OS ( ${yellow}$( uname -m )${nc} )"
+    printf ' %s✗ Does not Support your OS ( %s%s%s )%s\n' "${UI_WARN}" "${UI_WARN}" "$( uname -m )" "${UI_NC}"
     exit 1
 fi
 
-if [[ $( cat /etc/os-release | grep -w ID | head -n1 | sed 's/=//g' | sed 's/"//g' | sed 's/ID//g' ) == "ubuntu" ]]; then
-    echo -e "Supports your OS ( ${green}$( cat /etc/os-release | grep -w PRETTY_NAME | head -n1 | sed 's/=//g' | sed 's/"//g' | sed 's/PRETTY_NAME//g' )${nc} )"
-elif [[ $( cat /etc/os-release | grep -w ID | head -n1 | sed 's/=//g' | sed 's/"//g' | sed 's/ID//g' ) == "debian" ]]; then
-    echo -e "Supports your OS ( ${green}$( cat /etc/os-release | grep -w PRETTY_NAME | head -n1 | sed 's/=//g' | sed 's/"//g' | sed 's/PRETTY_NAME//g' )${nc} )"
+_osid=$(cat /etc/os-release | grep -w ID | head -n1 | sed 's/=//g' | sed 's/"//g' | sed 's/ID//g')
+_ospretty=$(cat /etc/os-release | grep -w PRETTY_NAME | head -n1 | sed 's/=//g' | sed 's/"//g' | sed 's/PRETTY_NAME//g')
+if [[ "$_osid" == "ubuntu" || "$_osid" == "debian" ]]; then
+    printf ' %s✓%s Supports your OS ( %s%s%s )\n' "${UI_OK}" "${UI_NC}" "${UI_OK}" "${_ospretty}" "${UI_NC}"
 else
-    echo -e "${error}Does not Support your OS ( ${yellow}$( cat /etc/os-release | grep -w PRETTY_NAME | head -n1 | sed 's/=//g' | sed 's/"//g' | sed 's/PRETTY_NAME//g' )${nc} )"
+    printf ' %s✗ Does not Support your OS ( %s%s%s )%s\n' "${UI_BAD}" "${UI_WARN}" "${_ospretty}" "${UI_NC}"
     exit 1
 fi
 
 if [[ $IP == "" ]]; then
-    echo -e "${error}IP Address ( ${yellow}Not Detected${nc} )"
+    print_error "IP Address ( Not Detected )"
 else
-    echo -e "IP Address ( ${green}$IP${nc} )"
+    printf ' %s✓%s IP Address ( %s%s%s )\n' "${UI_OK}" "${UI_NC}" "${UI_OK}" "$IP" "${UI_NC}"
 fi
 
-echo -e "${yellow}──────────────────────────────────────────${nc}"
-echo -e "Installation starts in 3 seconds..."
+g_rule_footer
+printf ' %s▸%s %sInstallation starts in 3 seconds...%s\n\n' "${UI_ACC}" "${UI_NC}" "${UI_MUTED}" "${UI_NC}"
 sleep 3
 
 if [ "${EUID}" -ne 0 ]; then
@@ -73,22 +285,137 @@ apt install wondershaper -y
 REPO="https://raw.githubusercontent.com/gemilangkinasih/autoscript/main/"
 start=$(date +%s)
 
+# ==================== LOG & KONFIRMASI ERROR ===============================
+# Model: output perintah TETAP tampil di layar (tidak ada yang disembunyikan).
+# Setiap langkah juga menyalin outputnya ke /root/install.log memakai
+#   perintah 2>&1 | tee -a LOG
+# sehingga tidak ada rekursi (tidak mengubah stdout global).
+# Bila langkah gagal: potongan log dibungkus kotak, user diminta Enter / q.
+SETUP_LOG="/root/install.log"
+STEP_NAME=""
+STEP_FAILED=0
+STEP_START=0
+STEP_TMP="/tmp/sc-step.$$"
+
+log_open() {
+  STEP_NAME="$1"
+  STEP_FAILED=0
+  printf '\n===== [%s] %s =====\n' "$(date '+%F %T')" "${STEP_NAME}" >> "${SETUP_LOG}"
+  STEP_START=$(( $(wc -l < "${SETUP_LOG}" 2>/dev/null || echo 0) + 1 ))
+}
+
+log_fail() {
+  [[ "${STEP_FAILED}" == "1" ]] && return 0
+  STEP_FAILED=1
+  printf '[GAGAL] %s%s\n' "${STEP_NAME}" "${1:+: $1}" >> "${SETUP_LOG}"
+}
+
+# perintah yang outputnya dicatat ke log sekaligus tampil
+run_log() {  # $1.. = perintah
+  "$@" 2>&1 | tee -a "${SETUP_LOG}"
+  return "${PIPESTATUS[0]}"
+}
+
+# jalankan satu langkah: output tetap tampil DAN tercatat ke log
+run_step() {  # $1 = nama, $2 = fungsi, sisa = argumen
+  local name="$1"; shift
+  local fn="$1"; shift
+  STEP_NAME="${name}"
+  STEP_FAILED=0
+  STEP_START=$(( $(wc -l < "${SETUP_LOG}" 2>/dev/null || echo 0) + 1 ))
+  LOG_PIPE=1 "$fn" "$@" 2>&1 | tee -a "${SETUP_LOG}"
+  local rc=${PIPESTATUS[0]}
+  if (( rc != 0 )) || [[ "${STEP_FAILED}" == "1" ]]; then
+    STEP_FAILED=1
+    printf '[GAGAL] %s (exit %s)\n' "${name}" "${rc}" >> "${SETUP_LOG}"
+    log_show_error 25 "${name}"
+  fi
+  return 0
+}
+
+log_show_error() {
+  local tail_lines="${1:-25}" name="$2" l
+  [[ "${STEP_FAILED}" == "1" ]] || return 0
+
+  # non-TTY: ringkas saja (kotak berpotensi masuk log kalau dipipe)
+  if [[ ! -t 1 ]]; then
+    printf '✗ %s GAGAL (log: %s)\n' "${name:-${STEP_NAME}}" "${SETUP_LOG}"
+    return 0
+  fi
+
+  ui_prepare "$(( W + 2 ))"
+  g_top "LOG ERROR"
+  row_ink 0 1
+  g_box " ${UI_BAD}${UI_BOLD}✗ ${name:-${STEP_NAME}} gagal${UI_NC}"
+  g_sep
+  local _n=0 _body
+  _body="$(tail -n +"${STEP_START}" "${SETUP_LOG}" 2>/dev/null \
+    | sed 's/\x1b\[[0-9;]*m//g' \
+    | grep -v -e '^=====' -e '^\[GAGAL\]' \
+    | tail -n "${tail_lines}")"
+  if [[ -n "${_body//[[:space:]]/}" ]]; then
+    while IFS= read -r l; do
+      [[ -z "${l//[[:space:]]/}" ]] && continue
+      l="${l%"${l##*[![:space:]]}"}"
+      (( ${#l} > 45 )) && l="${l:0:43}.."
+      g_box " ${UI_MUTED}${l}${UI_NC}"
+      (( ++_n >= tail_lines )) && break
+    done <<< "${_body}"
+  else
+    g_box " ${UI_MUTED}(tidak ada keluaran)${UI_NC}"
+  fi
+  g_sep
+  g_box " ${UI_LABEL}log lengkap${UI_NC}${UI_MUTED}:${UI_NC} ${UI_VAL}${SETUP_LOG}${UI_NC}"
+  g_sep
+  g_box " ${UI_ACC}▸${UI_NC} ${UI_MUTED}Enter${UI_NC} ${UI_MUTED}=${UI_NC} ${UI_VAL}lanjut${UI_NC}   ${UI_MUTED}q${UI_NC} ${UI_MUTED}=${UI_NC} ${UI_BAD}berhenti${UI_NC}"
+  g_bot
+  printf ' %s›%s ' "${UI_ACC}" "${UI_NC}"
+  local ans=""
+  read -r ans || ans=""
+  if [[ "${ans,,}" == "q" ]]; then
+    printf '\n %s✗%s %sBerhenti. Periksa log: %s%s%s\n' \
+      "${UI_BAD}" "${UI_NC}" "${UI_MUTED}" "${UI_VAL}" "${SETUP_LOG}" "${UI_NC}"
+    exit 1
+  fi
+}
+
+# --- tampilkan error yang terjadi (tidak menghentikan script) ---
+set -o errtrace
+trap 'sc_err=$?; if (( sc_err != 0 )); then printf " %s✗%s %s%s%s (baris %s, exit %s)\n" "${UI_BAD}" "${UI_NC}" "${UI_MUTED}" "${BASH_COMMAND}" "${UI_NC}" "${LINENO}" "${sc_err}" >&2; log_fail "${BASH_COMMAND} (baris ${LINENO}, exit ${sc_err})"; fi' ERR
+
 function secs_to_human() {
 echo "Installation time : $((${1} / 3600)) hours $(((${1} / 60) % 60)) minute's $((${1} % 60)) seconds"
 }
 
 function print_install() {
-echo -e "${green}$1${nc}"
+  log_open "$1"
+  [[ "${LOG_PIPE:-0}" == "1" ]] || printf '%s\n' " ▸ $1" >> "${SETUP_LOG}"
+  printf ' %s▸%s %s%s%s\n' "${UI_ACC}" "${UI_NC}" "${UI_VAL}${UI_BOLD}" "$1" "${UI_NC}"
 }
 
 function print_error() {
-echo -e "${error}${red}$1${nc}"
+  log_fail "$1"
+  printf ' %s✗%s %s%s%s\n' "${UI_BAD}" "${UI_NC}" "${UI_BAD}" "$1" "${UI_NC}"
 }
 
 function print_success() {
-if [[ 0 -eq $? ]]; then
-echo -e "${green}$1 Success${nc}"
-fi
+  if [[ "${STEP_FAILED}" == "1" ]]; then
+    printf ' %s✗%s %s%s GAGAL%s\n' "${UI_BAD}" "${UI_NC}" "${UI_BAD}" "$1" "${UI_NC}"
+    # run_step juga akan menampilkan; hindari dobel saat di dalam pipeline
+    [[ "${LOG_PIPE:-0}" == "1" ]] || log_show_error 25 "$1"
+  else
+    printf ' %s✓%s %s%s Success%s\n' "${UI_OK}" "${UI_NC}" "${UI_OK}" "$1" "${UI_NC}"
+  fi
+}
+
+# spinner untuk perintah senyap (debconf/chrony): keluaran dicatat ke log,
+# tidak dibuang
+spin() {  # $1 teks, $2 detik, $3.. perintah
+  local text="$1"; shift 2
+  printf ' %s⠿%s %s%s%s\n' "${UI_ACC}" "${UI_NC}" "${UI_MUTED}" "${text}" "${UI_NC}"
+  run_log "$@"
+  if (( $? != 0 )); then log_fail "$*"; fi
+  return 0
 }
 
 function prepare_system() {
@@ -102,7 +429,7 @@ chmod -R 777 /var/log/xray
 chmod +x /var/log/xray
 touch /var/log/xray/access.log
 touch /var/log/xray/error.log
-mkdir -p /var/lib/kyt >/dev/null 2>&1
+mkdir -p /var/lib/kyt
 tanggal=`date -d "0 days" +"%d-%m-%Y - %X" `
 OS_Name=$( cat /etc/os-release | grep -w PRETTY_NAME | head -n1 | sed 's/PRETTY_NAME//g' | sed 's/=//g' | sed 's/"//g' )
 Kernel=$( uname -r )
@@ -114,9 +441,21 @@ net.ipv6.conf.all.disable_ipv6 = 1
 net.ipv6.conf.default.disable_ipv6 = 1
 net.ipv6.conf.lo.disable_ipv6 = 1
 EOF
-sysctl -p /etc/sysctl.d/99-disable-ipv6.conf >/dev/null 2>&1
+sysctl -p /etc/sysctl.d/99-disable-ipv6.conf
 echo iptables-persistent iptables-persistent/autosave_v4 boolean true | debconf-set-selections
 echo iptables-persistent iptables-persistent/autosave_v6 boolean true | debconf-set-selections
+ui_prepare "$(( 48 + 2 ))"
+g_top "SYSTEM"
+row_ink 0 4
+g_box " ${UI_LABEL}OS      ${UI_NC}${UI_MUTED}:${UI_NC} ${UI_TXT}${OS_Name}${UI_NC}"
+row_ink 1 4
+g_box " ${UI_LABEL}Kernel  ${UI_NC}${UI_MUTED}:${UI_NC} ${UI_TXT}${Kernel}  ${UI_MUTED}//${UI_NC}  ${UI_LABEL}Arch ${UI_NC}${UI_MUTED}:${UI_NC} ${UI_TXT}${Arch}${UI_NC}"
+row_ink 2 4
+g_box " ${UI_LABEL}IP      ${UI_NC}${UI_MUTED}:${UI_NC} ${UI_TXT}${IP}${UI_NC}"
+row_ink 3 4
+g_box " ${UI_LABEL}Timezone${UI_NC}${UI_MUTED}:${UI_NC} ${UI_TXT}Asia/Jakarta${UI_NC}"
+g_bot
+printf '\n'
 print_success "Create Direktori Xray"
 }
 
@@ -152,7 +491,7 @@ function install_nginx() {
         print_install "Setup nginx For OS Is $os_name"
         install_nginx_package
     else
-        echo -e "Your OS ($os_name) is not supported."
+        print_error "Your OS ($os_name) is not supported."
     fi
 }
 
@@ -165,14 +504,14 @@ print_install "Setup Haproxy For $OS_NAME"
 sudo apt update
 sudo apt install haproxy -y
 rm -rf /usr/sbin/haproxy
-wget -q -O /usr/sbin/haproxy "https://raw.githubusercontent.com/gemilangkinasih/autoscript/main/files/haproxy"
+wget -O /usr/sbin/haproxy "https://raw.githubusercontent.com/gemilangkinasih/autoscript/main/files/haproxy"
 chmod +x /usr/sbin/haproxy
 
 LIBLUA_DEB="liblua5.3-0_5.3.3-1.1ubuntu2_amd64.deb"
 LIBLUA_URL="http://archive.ubuntu.com/ubuntu/pool/main/l/lua5.3/$LIBLUA_DEB"
 
 if ! dpkg -s liblua5.3-0 &>/dev/null; then
-[ ! -f "$LIBLUA_DEB" ] && wget -q "$LIBLUA_URL"
+[ ! -f "$LIBLUA_DEB" ] && wget "$LIBLUA_URL"
 sudo dpkg -i "$LIBLUA_DEB"
 rm -rf "$LIBLUA_DEB"
 fi
@@ -181,7 +520,7 @@ LIBSSL_DEB="libssl1.1_1.1.1f-1ubuntu2_amd64.deb"
 LIBSSL_URL="http://archive.ubuntu.com/ubuntu/pool/main/o/openssl/$LIBSSL_DEB"
 
 if ! dpkg -s libssl1.1 &>/dev/null; then
-[ ! -f "$LIBSSL_DEB" ] && wget -q "$LIBSSL_URL"
+[ ! -f "$LIBSSL_DEB" ] && wget "$LIBSSL_URL"
 sudo dpkg -i "$LIBSSL_DEB"
 rm -rf "$LIBSSL_DEB"
 fi
@@ -190,7 +529,7 @@ LIBPCRE_DEB="libpcre3_8.39-12ubuntu0.1_amd64.deb"
 LIBPCRE_URL="http://archive.ubuntu.com/ubuntu/pool/main/p/pcre3/$LIBPCRE_DEB"
 
 if ! dpkg -s libpcre3 &>/dev/null; then
-[ ! -f "$LIBPCRE_DEB" ] && wget -q "$LIBPCRE_URL"
+[ ! -f "$LIBPCRE_DEB" ] && wget "$LIBPCRE_URL"
 sudo dpkg -i "$LIBPCRE_DEB"
 rm -rf "$LIBPCRE_DEB"
 fi
@@ -203,14 +542,14 @@ print_install "Setup Haproxy For $OS_NAME"
 sudo apt update
 sudo apt install haproxy -y
 rm -rf /usr/sbin/haproxy
-wget -q -O /usr/sbin/haproxy "https://raw.githubusercontent.com/gemilangkinasih/autoscript/main/files/haproxy"
+wget -O /usr/sbin/haproxy "https://raw.githubusercontent.com/gemilangkinasih/autoscript/main/files/haproxy"
 chmod +x /usr/sbin/haproxy
 
 LIBLUA_DEB="liblua5.3-0_5.3.6-1+deb11u1_amd64.deb"
 LIBLUA_URL="http://archive.debian.org/debian/pool/main/l/lua5.3/$LIBLUA_DEB"
 
 if ! dpkg -s liblua5.3-0 &>/dev/null; then
-[ ! -f "$LIBLUA_DEB" ] && wget -q "$LIBLUA_URL"
+[ ! -f "$LIBLUA_DEB" ] && wget "$LIBLUA_URL"
 sudo dpkg -i "$LIBLUA_DEB"
 rm -rf "$LIBLUA_DEB"
 fi
@@ -219,7 +558,7 @@ LIBSSL_DEB="libssl1.1_1.1.1n-0+deb10u6_amd64.deb"
 LIBSSL_URL="http://archive.debian.org/debian-security/pool/updates/main/o/openssl/$LIBSSL_DEB"
 
 if ! dpkg -s libssl1.1 &>/dev/null; then
-[ ! -f "$LIBSSL_DEB" ] && wget -q "$LIBSSL_URL"
+[ ! -f "$LIBSSL_DEB" ] && wget "$LIBSSL_URL"
 sudo dpkg -i "$LIBSSL_DEB"
 rm -rf "$LIBSSL_DEB"
 fi
@@ -228,7 +567,7 @@ LIBPCRE_DEB="libpcre3_8.39-12_amd64.deb"
 LIBPCRE_URL="http://archive.debian.org/debian/pool/main/p/pcre3/$LIBPCRE_DEB"
 
 if ! dpkg -s libpcre3 &>/dev/null; then
-[ ! -f "$LIBPCRE_DEB" ] && wget -q "$LIBPCRE_URL"
+[ ! -f "$LIBPCRE_DEB" ] && wget "$LIBPCRE_URL"
 sudo dpkg -i "$LIBPCRE_DEB"
 rm -rf "$LIBPCRE_DEB"
 fi
@@ -236,7 +575,7 @@ fi
 sudo ldconfig
 print_success "Haproxy For OS $OS_NAME"
 else
-echo -e "Your OS ($OS_NAME) is not supported."
+print_error "Your OS ($OS_NAME) is not supported."
 exit 0
 fi
 }
@@ -244,6 +583,7 @@ fi
 function configure_debconf() {
 print_install "Settings Debconf Configurations"
 export DEBIAN_FRONTEND=noninteractive
+spin "debconf + iptables-persistent" 1 true
 debconf-set-selections <<<"keyboard-configuration keyboard-configuration/layout select English"
 debconf-set-selections <<<"keyboard-configuration keyboard-configuration/variant select English"
 debconf-set-selections <<<"keyboard-configuration keyboard-configuration/optionscode string"
@@ -271,12 +611,12 @@ apt install -y --no-install-recommends software-properties-common
 echo iptables-persistent iptables-persistent/autosave_v4 boolean true | debconf-set-selections
 echo iptables-persistent iptables-persistent/autosave_v6 boolean true | debconf-set-selections
 sudo DEBIAN_FRONTEND=noninteractive apt-get -y install iptables iptables-persistent netfilter-persistent libxml-parser-perl squid screen curl jq bzip2 gzip coreutils zip unzip net-tools sed bc apt-transport-https build-essential dirmngr libxml-parser-perl lsof openvpn easy-rsa fail2ban tmux squid dropbear socat cron bash-completion ntpdate xz-utils apt-transport-https chrony pkg-config bison make git speedtest-cli p7zip-full zlib1g-dev python-is-python3 python3-pip build-essential nginx p7zip-full squid libcurl4-openssl-dev
-sudo apt-get autoclean -y >/dev/null 2>&1
-sudo apt-get -y --purge remove unscd >/dev/null 2>&1
-sudo apt-get -y --purge remove samba* >/dev/null 2>&1
-sudo apt-get -y --purge remove bind9* >/dev/null 2>&1
-sudo apt-get -y remove sendmail* >/dev/null 2>&1
-apt autoremove -y >/dev/null 2>&1
+sudo apt-get autoclean -y
+sudo apt-get -y --purge remove unscd
+sudo apt-get -y --purge remove samba*
+sudo apt-get -y --purge remove bind9*
+sudo apt-get -y remove sendmail*
+apt autoremove -y
 print_success "Install Required Packages"
 }
 
@@ -292,15 +632,16 @@ function set_domain() {
         return
     fi
 
-    echo -e ""
-    echo -e "▒█▀▀▄ ▒█▀▀▀█ ▒█▀▄▀█ ░█▀▀█ ▀█▀ ▒█▄░▒█ ░░ ▒█░▒█ ▒█▀▀█${nc}" 
-    echo -e "▒█░▒█ ▒█░░▒█ ▒█▒█▒█ ▒█▄▄█ ▒█░ ▒█▒█▒█ ▀▀ ▒█░▒█ ▒█▄▄█${nc}" 
-    echo -e "▒█▄▄▀ ▒█▄▄▄█ ▒█░░▒█ ▒█░▒█ ▄█▄ ▒█░░▀█ ░░ ░▀▄▄▀ ▒█░░░${nc}"
-    echo -e "${yellow}───────────────────────────────────────────────────${nc}"
-    echo -e "1. Use Your Domain - Gunakan Domain Sendiri"
-    echo -e "2. Use Domain Otomatis - Gunakan Domain Otomatis"
-    echo -e "${yellow}───────────────────────────────────────────────────${nc}"
-    echo -e ""
+    g_top "DOMAIN"
+    row_ink 0 1
+    g_box " ${UI_TXT}▒█▀▀▄ ▒█▀▀▀█ ▒█▀▄▀█ ░█▀▀█ ▀█▀ ▒█▄░▒█ ░░ ▒█░▒█ ▒█▀▀█${UI_NC}"
+    g_box " ${UI_TXT}▒█░▒█ ▒█░░▒█ ▒█▒█▒█ ▒█▄▄█ ▒█░ ▒█▒█▒█ ▀▀ ▒█░▒█ ▒█▄▄█${UI_NC}"
+    g_box " ${UI_TXT}▒█▄▄▀ ▒█▄▄▄█ ▒█░░▒█ ▒█░▒█ ▄█▄ ▒█░░▀█ ░░ ░▀▄▄▀ ▒█░░░${UI_NC}"
+    g_sep
+    g_box " ${UI_LABEL}1. Use Your Domain${UI_NC} ${UI_MUTED}-${UI_NC} ${UI_VAL}Gunakan Domain Sendiri${UI_NC}"
+    g_box " ${UI_LABEL}2. Use Domain Otomatis${UI_NC} ${UI_MUTED}-${UI_NC} ${UI_VAL}Gunakan Domain Otomatis${UI_NC}"
+    g_bot
+    printf '\n'
 
     while true; do
         read -rp "Input 1 or 2 / Pilih 1 atau 2 : " dns
@@ -327,7 +668,7 @@ function set_domain() {
 
         elif [[ "$dns" -eq 2 ]]; then
             apt install jq curl -y
-            wget -q -O /root/cf "${REPO}files/cf" >/dev/null 2>&1
+            wget -O /root/cf "${REPO}files/cf"
             chmod +x /root/cf
             bash /root/cf
             print_success "Install Subdomain Server"
@@ -375,7 +716,7 @@ TEXT="
 <code>──────────────────────────</code>
 "'&reply_markup={"inline_keyboard":[[{"text":"ORDER SCRIPT","url":"https://t.me/gemilangkinasih"}]]}'
 
-curl -s --max-time $TIMES -d "chat_id=$CHATID&disable_web_page_preview=1&text=$TEXT&parse_mode=html" $URL >/dev/null
+curl -s --max-time $TIMES -d "chat_id=$CHATID&disable_web_page_preview=1&text=$TEXT&parse_mode=html" $URL
 }
 
 function set_ssl() {
@@ -453,21 +794,21 @@ domainSock_dir="/run/xray";! [ -d $domainSock_dir ] && mkdir  $domainSock_dir
 chown www-data:www-data $domainSock_dir
 latest_version="$(curl -s https://api.github.com/repos/XTLS/Xray-core/releases | grep tag_name | sed -E 's/.*"v(.*)".*/\1/' | head -n 1)"
 bash -c "$(curl -L https://github.com/XTLS/Xray-install/raw/main/install-release.sh)" @ install -u www-data --version $latest_version
-wget -O /etc/xray/config.json "${REPO}config/config.json" >/dev/null 2>&1
+wget -O /etc/xray/config.json "${REPO}config/config.json"
 systemctl stop xray
-wget -q -O /usr/local/bin/xray "${REPO}files/xray"
+wget -O /usr/local/bin/xray "${REPO}files/xray"
 chmod +x /usr/local/bin/xray
 systemctl restart xray
-wget -O /etc/systemd/system/runn.service "${REPO}files/runn.service" >/dev/null 2>&1
+wget -O /etc/systemd/system/runn.service "${REPO}files/runn.service"
 print_success "Install Xray"
 
 print_install "Install Package Configuration"
 domain=$(cat /etc/xray/domain)
 curl -s ipinfo.io/city > /etc/xray/city
 curl -s ipinfo.io/org | cut -d " " -f 2-10 > /etc/xray/isp
-wget -O /etc/haproxy/haproxy.cfg "${REPO}config/haproxy.cfg" > /dev/null 2>&1
-sed -i -e '$a\' /etc/haproxy/haproxy.cfg >/dev/null 2>&1
-wget -O /etc/nginx/conf.d/xray.conf "${REPO}config/xray.conf" > /dev/null 2>&1
+wget -O /etc/haproxy/haproxy.cfg "${REPO}config/haproxy.cfg"
+sed -i -e '$a\' /etc/haproxy/haproxy.cfg
+wget -O /etc/nginx/conf.d/xray.conf "${REPO}config/xray.conf"
 sed -i "s/xxx/${domain}/g" /etc/haproxy/haproxy.cfg
 sed -i "s/xxx/${domain}/g" /etc/nginx/conf.d/xray.conf
 curl ${REPO}config/nginx.conf > /etc/nginx/nginx.conf
@@ -558,15 +899,15 @@ print_success "Install Password SSH"
 
 function install_udp_limit() {
 print_install "Install Service Limit IP & Quota"
-wget -q -O /root/fv-tunnel ${REPO}config/fv-tunnel
+wget -O /root/fv-tunnel ${REPO}config/fv-tunnel
 chmod +x /root/fv-tunnel
 bash /root/fv-tunnel
 mkdir -p /usr/local/kyt/
-wget -q -O /usr/local/kyt/udp-mini "${REPO}files/udp-mini"
+wget -O /usr/local/kyt/udp-mini "${REPO}files/udp-mini"
 chmod +x /usr/local/kyt/udp-mini
-wget -q -O /etc/systemd/system/udp-mini-1.service "${REPO}files/udp-mini-1.service"
-wget -q -O /etc/systemd/system/udp-mini-2.service "${REPO}files/udp-mini-2.service"
-wget -q -O /etc/systemd/system/udp-mini-3.service "${REPO}files/udp-mini-3.service"
+wget -O /etc/systemd/system/udp-mini-1.service "${REPO}files/udp-mini-1.service"
+wget -O /etc/systemd/system/udp-mini-2.service "${REPO}files/udp-mini-2.service"
+wget -O /etc/systemd/system/udp-mini-3.service "${REPO}files/udp-mini-3.service"
 systemctl disable udp-mini-1
 systemctl stop udp-mini-1
 systemctl enable udp-mini-1
@@ -584,7 +925,7 @@ print_success "Install Service Limit IP & Quota"
 
 function install_sshd() {
 print_install "Install SSHD"
-wget -q -O /etc/ssh/sshd_config "${REPO}files/sshd" >/dev/null 2>&1
+wget -O /etc/ssh/sshd_config "${REPO}files/sshd"
 chmod 700 /etc/ssh/sshd_config
 /etc/init.d/ssh restart
 systemctl restart ssh
@@ -595,9 +936,9 @@ print_success "Install SSHD"
 function install_dropbear() {
 print_install "Install Dropbear"
 apt-get install dropbear -y
-wget -q -O /etc/default/dropbear "${REPO}config/dropbear.conf"
+wget -O /etc/default/dropbear "${REPO}config/dropbear.conf"
 chmod +x /etc/default/dropbear
-wget -q -O /usr/sbin/dropbear "${REPO}files/dropbear"
+wget -O /usr/sbin/dropbear "${REPO}files/dropbear"
 chmod +x /usr/sbin/dropbear
 /etc/init.d/dropbear restart
 /etc/init.d/dropbear status
@@ -606,10 +947,10 @@ print_success "Install Dropbear"
 
 function install_vnstat() {
 print_install "Install Vnstat"
-apt -y install vnstat > /dev/null 2>&1
+apt -y install vnstat
 /etc/init.d/vnstat restart
-apt -y install libsqlite3-dev > /dev/null 2>&1
-wget -q ${REPO}files/vnstat-2.6.tar.gz
+apt -y install libsqlite3-dev
+wget ${REPO}files/vnstat-2.6.tar.gz
 tar zxvf vnstat-2.6.tar.gz
 cd vnstat-2.6
 ./configure --prefix=/usr --sysconfdir=/etc && make && make install
@@ -627,7 +968,7 @@ print_success "Install Vnstat"
 
 function install_openvpn() {
 print_install "Install OpenVPN"
-wget -q ${REPO}files/openvpn &&  chmod +x openvpn && ./openvpn
+wget ${REPO}files/openvpn &&  chmod +x openvpn && ./openvpn
 /etc/init.d/openvpn restart
 print_success "Install OpenVPN" 
 }
@@ -661,7 +1002,7 @@ password ikoo rxjw dnzc mhxg
 logfile ~/.msmtp.log
 EOF
 chown -R www-data:www-data /etc/msmtprc
-wget -q -O /etc/ipserver "${REPO}files/ipserver"
+wget -O /etc/ipserver "${REPO}files/ipserver"
 chmdo +x /etc/ipserver
 bash /etc/ipserver
 print_success "Install Backup Server" 
@@ -672,7 +1013,7 @@ print_install "Install Swap 2 G"
 gotop_latest="$(curl -s https://api.github.com/repos/xxxserxxx/gotop/releases | grep tag_name | sed -E 's/.*"v(.*)".*/\1/' | head -n 1)"
 gotop_link="https://github.com/xxxserxxx/gotop/releases/download/v$gotop_latest/gotop_v"$gotop_latest"_linux_amd64.deb"
 curl -sL "$gotop_link" -o /tmp/gotop.deb
-dpkg -i /tmp/gotop.deb > /dev/null 2>&1
+dpkg -i /tmp/gotop.deb
 
 dd if=/dev/zero of=/swapfile bs=1024 count=2097152
 mkswap /swapfile
@@ -681,11 +1022,11 @@ chmod 0600 /swapfile
 swapon /swapfile
 sed -i '$ i\/swapfile swap swap defaults 0 0' /etc/fstab
 
-chronyd -q 'server 0.id.pool.ntp.org iburst'
+spin "sinkronisasi waktu (chrony)" 2 chronyd -q 'server 0.id.pool.ntp.org iburst'
 chronyc sourcestats -v
 chronyc tracking -v
 
-wget -q ${REPO}files/bbr.sh &&  chmod +x bbr.sh && ./bbr.sh
+wget ${REPO}files/bbr.sh &&  chmod +x bbr.sh && ./bbr.sh
 echo "Banner /etc/kyt.txt" >> /etc/ssh/sshd_config
 sed -i 's@DROPBEAR_BANNER=""@DROPBEAR_BANNER="/etc/kyt.txt"@g' /etc/default/dropbear
 wget -O /etc/kyt.txt "${REPO}files/issue.net"
@@ -694,9 +1035,9 @@ print_success "Install Swap 2 G"
 
 function install_ws_proxy() {
 print_install "Install ePro WebSocket Proxy"
-wget -O /usr/bin/ws "${REPO}files/ws" >/dev/null 2>&1
-wget -O /usr/bin/tun.conf "${REPO}config/tun.conf" >/dev/null 2>&1
-wget -O /etc/systemd/system/ws.service "${REPO}files/ws.service" >/dev/null 2>&1
+wget -O /usr/bin/ws "${REPO}files/ws"
+wget -O /usr/bin/tun.conf "${REPO}config/tun.conf"
+wget -O /etc/systemd/system/ws.service "${REPO}files/ws.service"
 chmod +x /etc/systemd/system/ws.service
 chmod +x /usr/bin/ws
 chmod 644 /usr/bin/tun.conf
@@ -705,16 +1046,16 @@ systemctl stop ws
 systemctl enable ws
 systemctl start ws
 systemctl restart ws
-wget -q -O /usr/local/share/xray/geosite.dat "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat" >/dev/null 2>&1
-wget -q -O /usr/local/share/xray/geoip.dat "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat" >/dev/null 2>&1
-wget -O /usr/sbin/ftvpn "${REPO}files/ftvpn" >/dev/null 2>&1
+wget -O /usr/local/share/xray/geosite.dat "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat"
+wget -O /usr/local/share/xray/geoip.dat "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat"
+wget -O /usr/sbin/ftvpn "${REPO}files/ftvpn"
 chmod +x /usr/sbin/ftvpn
 netfilter-persistent save
 netfilter-persistent reload
 
 cd
-apt autoclean -y > /dev/null 2>&1
-apt autoremove -y > /dev/null 2>&1
+apt autoclean -y
+apt autoremove -y
 print_success "Install ePro WebSocket Proxy" 
 }
 
@@ -727,11 +1068,11 @@ echo "change to time GMT+7"
 ln -fs /usr/share/zoneinfo/Asia/Jakarta /etc/localtime
 
 echo downloading udp-custom
-wget -q --show-progress --load-cookies /tmp/cookies.txt "https://docs.google.com/uc?export=download&confirm=$(wget --quiet --save-cookies /tmp/cookies.txt --keep-session-cookies --no-check-certificate 'https://docs.google.com/uc?export=download&id=1ixz82G_ruRBnEEp4vLPNF2KZ1k8UfrkV' -O- | sed -rn 's/.*confirm=([0-9A-Za-z_]+).*/\1\n/p')&id=1ixz82G_ruRBnEEp4vLPNF2KZ1k8UfrkV" -O /root/udp/udp-custom && rm -rf /tmp/cookies.txt
+wget --show-progress --load-cookies /tmp/cookies.txt "https://docs.google.com/uc?export=download&confirm=$(wget --quiet --save-cookies /tmp/cookies.txt --keep-session-cookies --no-check-certificate 'https://docs.google.com/uc?export=download&id=1ixz82G_ruRBnEEp4vLPNF2KZ1k8UfrkV' -O- | sed -rn 's/.*confirm=([0-9A-Za-z_]+).*/\1\n/p')&id=1ixz82G_ruRBnEEp4vLPNF2KZ1k8UfrkV" -O /root/udp/udp-custom && rm -rf /tmp/cookies.txt
 chmod +x /root/udp/udp-custom
 
 echo downloading default config
-wget -q --show-progress --load-cookies /tmp/cookies.txt "https://docs.google.com/uc?export=download&confirm=$(wget --quiet --save-cookies /tmp/cookies.txt --keep-session-cookies --no-check-certificate 'https://docs.google.com/uc?export=download&id=1klXTiKGUd2Cs5cBnH3eK2Q1w50Yx3jbf' -O- | sed -rn 's/.*confirm=([0-9A-Za-z_]+).*/\1\n/p')&id=1klXTiKGUd2Cs5cBnH3eK2Q1w50Yx3jbf" -O /root/udp/config.json && rm -rf /tmp/cookies.txt
+wget --show-progress --load-cookies /tmp/cookies.txt "https://docs.google.com/uc?export=download&confirm=$(wget --quiet --save-cookies /tmp/cookies.txt --keep-session-cookies --no-check-certificate 'https://docs.google.com/uc?export=download&id=1klXTiKGUd2Cs5cBnH3eK2Q1w50Yx3jbf' -O- | sed -rn 's/.*confirm=([0-9A-Za-z_]+).*/\1\n/p')&id=1klXTiKGUd2Cs5cBnH3eK2Q1w50Yx3jbf" -O /root/udp/config.json && rm -rf /tmp/cookies.txt
 chmod 644 /root/udp/config.json
 
 if [ -z "$1" ]; then
@@ -770,15 +1111,23 @@ EOF
 fi
 
 echo start service udp-custom
-systemctl start udp-custom &>/dev/null
+systemctl start udp-custom
 
 echo enable service udp-custom
-systemctl enable udp-custom &>/dev/null
+systemctl enable udp-custom
 print_success "Install UDP-Custom"
 }
 
 function restart_service() {
 print_install "Restarting All Service"
+ui_prepare "$(( 48 + 2 ))"
+g_top "SERVICE"
+row_ink 0 2
+g_box " ${UI_LABEL}restart${UI_NC} ${UI_MUTED}:${UI_NC} ${UI_TXT}nginx openvpn ssh dropbear vnstat${UI_NC}"
+row_ink 1 2
+g_box " ${UI_LABEL}restart${UI_NC} ${UI_MUTED}:${UI_NC} ${UI_TXT}haproxy cron xray ws udp-custom${UI_NC}"
+g_bot
+printf '\n'
 /etc/init.d/nginx restart
 /etc/init.d/openvpn restart
 /etc/init.d/ssh restart
@@ -790,7 +1139,7 @@ systemctl daemon-reload
 systemctl start netfilter-persistent
 systemctl enable --now nginx
 systemctl enable --now xray
-systemctl enable --now rc-local >/dev/null 2>&1
+systemctl enable --now rc-local
 systemctl enable --now dropbear
 systemctl enable --now openvpn
 systemctl enable --now cron
@@ -810,7 +1159,7 @@ print_success "Restarting All Service"
 
 function install_menu() {
 print_install "Install Menu Packages"
-wget -q ${REPO}menu/menu.zip
+wget ${REPO}menu/menu.zip
 unzip menu.zip
 chmod +x menu/*
 mv menu/* /usr/local/sbin
@@ -855,9 +1204,17 @@ print_success "Install Menu Packages"
 
 function enable_service() {
 print_install "Enable Service"
+ui_prepare "$(( 48 + 2 ))"
+g_top "ENABLE SERVICE"
+row_ink 0 2
+g_box " ${UI_OK}●${UI_NC} ${UI_TXT}netfilter-persistent rc-local cron${UI_NC}"
+row_ink 1 2
+g_box " ${UI_OK}●${UI_NC} ${UI_TXT}nginx xray haproxy${UI_NC}"
+g_bot
+printf '\n'
 systemctl daemon-reload
 systemctl start netfilter-persistent
-systemctl enable --now rc-local >/dev/null 2>&1
+systemctl enable --now rc-local
 systemctl enable --now cron
 systemctl enable --now netfilter-persistent
 systemctl restart nginx
@@ -869,42 +1226,42 @@ print_success "Enable Service"
 
 function install() {
   # --- fase 1: siapkan sistem & paket
-  prepare_system
-  configure_debconf
-  install_packages
+  run_step "Create Direktori Xray"        prepare_system
+  run_step "Settings Debconf"             configure_debconf
+  run_step "Install Required Packages"    install_packages
 
   # --- fase 2: web server & proxy
-  install_nginx
-  install_haproxy
+  run_step "Setup nginx"                  install_nginx
+  run_step "Setup haproxy"                install_haproxy
 
   # --- fase 3: direktori, domain & sertifikat
-  prepare_directories
-  set_domain "${1:-}"
-  set_ssl
+  run_step "Prepare Directories"          prepare_directories
+  run_step "Install Subdomain Server"     set_domain "${1:-}"
+  run_step "Install SSL Subdomain Server" set_ssl
 
   # --- fase 4: core service
-  install_xray
-  configure_ssh
-  install_sshd
-  install_dropbear
-  install_vnstat
-  install_openvpn
+  run_step "Install Xray"                 install_xray
+  run_step "Install Password SSH"         configure_ssh
+  run_step "Install SSHD"                 install_sshd
+  run_step "Install Dropbear"             install_dropbear
+  run_step "Install Vnstat"               install_vnstat
+  run_step "Install OpenVPN"              install_openvpn
 
   # --- fase 5: tunnel, limit & utilitas
-  install_udp_limit
-  install_backup
-  install_swap
-  install_ws_proxy
-  install_udp_custom
+  run_step "Install Limit IP & Quota"     install_udp_limit
+  run_step "Install Backup Server"        install_backup
+  run_step "Install Swap 2 G"             install_swap
+  run_step "Install ePro WebSocket"       install_ws_proxy
+  run_step "Install UDP-Custom"           install_udp_custom
 
   # --- fase 6: menu, profil, service
-  install_menu
-  configure_profile
-  enable_service
+  run_step "Install Menu Packages"        install_menu
+  run_step "Install Profile & Cron"       configure_profile
+  run_step "Enable Service"               enable_service
 
   # --- fase 7: restart & laporan
-  restart_service
-  send_report
+  run_step "Restarting All Service"       restart_service
+  run_step "Send Install Report"          send_report
 
   # --- fase 8: bersih-bersih & reboot
   finish_install
@@ -919,18 +1276,25 @@ rm -f /root/scdomain
 rm -f /root/nsdomain
 
 clear
-echo "" | tee -a /root/install.log
-echo "████████╗░█████╗░██╗░░██╗░█████╗░██╗░░░██╗██████╗░███╗░░██╗" | tee -a /root/install.log
-echo "╚══██╔══╝██╔══██╗██║░██╔╝██╔══██╗██║░░░██║██╔══██╗████╗░██║" | tee -a /root/install.log
-echo "░░░██║░░░██║░░██║█████═╝░██║░░██║╚██╗░██╔╝██████╔╝██╔██╗██║" | tee -a /root/install.log
-echo "░░░██║░░░██║░░██║██╔═██╗░██║░░██║░╚████╔╝░██╔═══╝░██║╚████║" | tee -a /root/install.log
-echo "░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║" | tee -a /root/install.log
-echo "░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝" | tee -a /root/install.log
-echo "" | tee -a /root/install.log
-secs_to_human "$(($(date +%s) - ${start}))" | tee -a /root/install.log
-echo -e "${green}Script Successfull Installed" | tee -a /root/install.log
-read -p "$( echo -e "Press ${yellow}[ ${nc}${yellow}Enter${nc} ${yellow}]${nc} For Reboot")"
+g_top
+g_box_center "${UI_ACC2}${UI_BOLD}AUTOSCRIPT ${UI_VAL}v2.4${UI_NC}"
+g_sep
+g_box " ${UI_LABEL}Installation time${UI_NC}${UI_MUTED}:${UI_NC} ${UI_VAL}${UI_BOLD}$(secs_to_human "$(($(date +%s) - ${start}))")${UI_NC}" | tee -a /root/install.log
+g_box " ${UI_LABEL}Status${UI_NC}${UI_MUTED}:${UI_NC} ${UI_OK}${UI_BOLD}Script Successfull Installed${UI_NC}" | tee -a /root/install.log
+g_sep
+g_box_center "${UI_WARN}${UI_BOLD}Press Enter For Reboot${UI_NC}"
+g_bot
+g_rule_footer
+printf '        %saccess all features %smenu %scommand%s\n' "${UI_WARN}" "${UI_OK}" "${UI_VAL}" "${UI_NC}"
+g_rule_footer
+printf '\n'
+read -p "$( printf ' %s▸%s Tekan %s[ Enter ]%s untuk reboot (atau Ctrl+C untuk batal) ' "${UI_ACC}" "${UI_NC}" "${UI_WARN}" "${UI_NC}" )"
 reboot
 }
 
+
 install "$@"
+
+# --- akhir: beri kesempatan user membaca log / error ---
+printf '\n %s▸%s %sTekan Enter untuk lanjut (atau selesai)...%s ' "${UI_ACC}" "${UI_NC}" "${UI_MUTED}" "${UI_NC}"
+read -r _
