@@ -254,6 +254,7 @@ g_rule_footer() {
 }
 ui_init
 
+apt install figlet -y
 apt install curl
 apt install at
 IP=$( curl -sS ipv4.icanhazip.com )
