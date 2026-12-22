@@ -87,8 +87,9 @@ After=network.target
 
 [Service]
 WorkingDirectory=/root
-ExecStart=/usr/bin/bash tendang
+ExecStart=/usr/bin/bash /usr/bin/tendang
 Restart=always
+RestartSec=10
 
 [Install] 
 WantedBy=multi-user.target

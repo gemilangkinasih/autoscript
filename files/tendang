@@ -5,269 +5,224 @@
 # ░░░██║░░░██║░░██║██╔═██╗░██║░░██║░╚████╔╝░██╔═══╝░██║╚████║
 # ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
 # ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
+# ============================================================================
+#  tendang — Limit IP SSH (versi subnet-aware)
+#
+#  Prinsip:
+#    1) IP ASLI diambil dari log ws (Cloudflare cf-connecting-ip) dan
+#       nginx (proxy_protocol) — bukan dari auth.log yang selalu 127.0.0.1.
+#    2) Yang dibatasi adalah SUBNET (/16 IPv4, /48 IPv6) supaya rotasi IP
+#       operator seluler TIDAK dianggap multi-device.
+#    3) IP dinormalisasi + grace period: IP sama dalam GRACE detik tidak dobel.
+#    4) Tindakan berjenjang:
+#         > limit  -> peringatan log
+#         3x       -> lock sementara 15 menit (at) + notif
+#         4x       -> lock permanen + notif
+#    5) Jalur raw SSH (haproxy :2222) belum membawa IP klien -> user seperti
+#       ini diberi penanda dan TIDAK dikunci (hindari salah tangkap).
+#
+#  Konfigurasi (boleh via /etc/sc-1forcr/iplit.conf):
+#    IPLIMIT_INTERVAL=30      # detik antar siklus
+#    IPLIMIT_GRACE=90         # detik, IP sama tidak dihitung dobel
+#    IPLIMIT_MODE=subnet      # subnet | ip
+#    IPLIMIT_NOTIFY=1         # 1 = kirim Telegram bila bot dikonfigurasi
+#    IPLIMIT_LOGFILE=/var/log/iplimit-ssh.log
+# ============================================================================
 
-function send_log() {
-DOMAIN_PART=$(cut -d '.' -f1 /etc/xray/domain | tr '[:lower:]' '[:upper:]')
-FULL_DOMAIN=$(cat /etc/xray/domain)
+CONF="/etc/sc-1forcr/iplit.conf"
+[ -r "$CONF" ] && . "$CONF"
 
-# Cek apakah DOMAIN mengandung "SG"
-if [[ "$DOMAIN_PART" == *"SG"* ]]; then
-    FLAG="🇸🇬"
-else
-    FLAG="🇮🇩"
-fi
+IPLIMIT_INTERVAL="${IPLIMIT_INTERVAL:-30}"
+IPLIMIT_GRACE="${IPLIMIT_GRACE:-90}"
+IPLIMIT_MODE="${IPLIMIT_MODE:-subnet}"
+IPLIMIT_NOTIFY="${IPLIMIT_NOTIFY:-1}"
+IPLIMIT_LOGFILE="${IPLIMIT_LOGFILE:-/var/log/iplimit-ssh.log}"
 
-# Konfigurasi informasi Telegram
-CHATID=$(grep -E "^#bot# " "/etc/bot/.bot.db" | cut -d ' ' -f 3)
-KEY=$(grep -E "^#bot# " "/etc/bot/.bot.db" | cut -d ' ' -f 2)
-TIMEOUT="10"
-URL="https://api.telegram.org/bot$KEY/sendMessage"
-TEXT="
-──────────────────────
-🚫 Notifikasi Multilogin SSHWS
-──────────────────────
-<blockquote><code>SERVER $DOMAIN_PART $FLAG</code></blockquote>
-<code>User  :</code> <code>$1</code>
-<code>Login :</code> <code>$2 IP</code>
-<code>Limit :</code> <code>$3 IP</code>
-────────────────────── 
-Notif "$4"X Multilogin: 3X Autolock
-────────────────────── "
+LIMIT_DIR="/etc/kyt/limit/ssh/ip"
+DEFAULT_LIMIT=2
+LOG="/var/log/auth.log"
+[ -f "/var/log/secure" ] && LOG="/var/log/secure"
 
-# Kirim pesan ke Telegram
-# curl -s --max-time "$TIMEOUT" -d "chat_id=$CHATID&disable_web_page_preview=1&text=$TEXT&parse_mode=HTML&reply_to_message_id=2485" "$URL" >/dev/null
-curl -s --max-time "$TIMEOUT" -d "chat_id=$CHATID&disable_web_page_preview=1&text=$TEXT&parse_mode=html" $URL >/dev/null
+# ---------------------------------------------------------------------------
+# utilitas
+# ---------------------------------------------------------------------------
+log() {
+  printf '[%s] %s\n' "$(date '+%F %T')" "$*" >> "$IPLIMIT_LOGFILE" 2>/dev/null
+  printf '[%s] %s\n' "$(date '+%F %T')" "$*"
 }
 
-function send_logx() {
-DOMAIN_PART=$(cut -d '.' -f1 /etc/xray/domain | tr '[:lower:]' '[:upper:]')
-FULL_DOMAIN=$(cat /etc/xray/domain)
-
-# Cek apakah DOMAIN mengandung "SG"
-if [[ "$DOMAIN_PART" == *"SG"* ]]; then
-    FLAG="🇸🇬"
-else
-    FLAG="🇮🇩"
-fi
-
-# Konfigurasi informasi Telegram
-CHATID=$(grep -E "^#bot# " "/etc/bot/.bot.db" | cut -d ' ' -f 3)
-KEY=$(grep -E "^#bot# " "/etc/bot/.bot.db" | cut -d ' ' -f 2)
-TIMEOUT="10"
-URL="https://api.telegram.org/bot$KEY/sendMessage"
-TEXT="
-──────────────────────
-🚫 Notifikasi Multilogin SSHWS
-──────────────────────
-<blockquote><code>SERVER $DOMAIN_PART $FLAG</code></blockquote>
-<code>User  :</code> <code>$1</code>
-<code>Login :</code> <code>$2 IP</code>
-<code>Limit :</code> <code>$3 IP</code>
-────────────────────── 
-Notif 3X Multilogin: Lock 15 Menit
-────────────────────── "
-
-# Kirim pesan ke Telegram
-# curl -s --max-time "$TIMEOUT" -d "chat_id=$CHATID&disable_web_page_preview=1&text=$TEXT&parse_mode=HTML&reply_to_message_id=2485" "$URL" >/dev/null
-curl -s --max-time "$TIMEOUT" -d "chat_id=$CHATID&disable_web_page_preview=1&text=$TEXT&parse_mode=html" $URL >/dev/null
+subnet_of() {
+  local ip="$1"
+  case "$ip" in
+    *:*) printf '%s\n' "$ip" | awk -F: '{printf "%s:%s:%s::/48\n", $1,$2,$3}' ;;
+    *)   printf '%s\n' "$ip" | awk -F. '{printf "%s.%s.0.0/16\n", $1,$2}' ;;
+  esac
 }
 
-function send_logx() {
-DOMAIN_PART=$(cut -d '.' -f1 /etc/xray/domain | tr '[:lower:]' '[:upper:]')
-FULL_DOMAIN=$(cat /etc/xray/domain)
-
-# Cek apakah DOMAIN mengandung "SG"
-if [[ "$DOMAIN_PART" == *"SG"* ]]; then
-    FLAG="🇸🇬"
-else
-    FLAG="🇮🇩"
-fi
-
-# Konfigurasi informasi Telegram
-CHATID=$(grep -E "^#bot# " "/etc/bot/.bot.db" | cut -d ' ' -f 3)
-KEY=$(grep -E "^#bot# " "/etc/bot/.bot.db" | cut -d ' ' -f 2)
-TIMEOUT="10"
-URL="https://api.telegram.org/bot$KEY/sendMessage"
-TEXT="
-──────────────────────
-🚫 Notifikasi Multilogin SSHWS
-──────────────────────
-<blockquote><code>SERVER $DOMAIN_PART $FLAG</code></blockquote>
-<code>User  :</code> <code>$1</code>
-<code>Login :</code> <code>$2 IP</code>
-<code>Limit :</code> <code>$3 IP</code>
-────────────────────── 
-Notif 4X Multilogin: Locked!
-────────────────────── "
-
-# Kirim pesan ke Telegram
-# curl -s --max-time "$TIMEOUT" -d "chat_id=$CHATID&disable_web_page_preview=1&text=$TEXT&parse_mode=HTML&reply_to_message_id=2485" "$URL" >/dev/null
-curl -s --max-time "$TIMEOUT" -d "chat_id=$CHATID&disable_web_page_preview=1&text=$TEXT&parse_mode=html" $URL >/dev/null
+# objek pembanding: subnet (default) atau IP penuh
+key_of() {
+  if [ "$IPLIMIT_MODE" = "ip" ]; then printf '%s\n' "$1"; else subnet_of "$1"; fi
 }
 
-# Menentukan file log berdasarkan OS yang digunakan
-if [ -e "/var/log/auth.log" ]; then
-    OS=1;
-    LOG="/var/log/auth.log";
-elif [ -e "/var/log/secure" ]; then
-    OS=2;
-    LOG="/var/log/secure";
-else
-    echo "Log file tidak ditemukan.";
-    exit 1;
-fi
+limit_of() {   # $1 user -> limit efektif
+  local u="$1" v="$DEFAULT_LIMIT"
+  if [ -f "${LIMIT_DIR}/${u}" ]; then
+    v="$(tr -cd '0-9' < "${LIMIT_DIR}/${u}" 2>/dev/null)"
+    [ -z "$v" ] && v="$DEFAULT_LIMIT"
+    [ "$v" -eq 0 ] && v="$DEFAULT_LIMIT"
+  fi
+  printf '%s' "$v"
+}
+
+send_notif() {   # $1 user, $2 ip/subnet count, $3 limit, $4 aksi
+  [ "$IPLIMIT_NOTIFY" = "1" ] || return 0
+  [ -r /etc/bot/.bot.db ] || return 0
+  local chatid key url dom part flag
+  chatid=$(grep -E "^#bot# " /etc/bot/.bot.db | awk '{print $3}')
+  key=$(grep -E "^#bot# " /etc/bot/.bot.db | awk '{print $2}')
+  [ -z "$chatid" ] || [ -z "$key" ] && return 0
+  part=$(cut -d '.' -f1 /etc/xray/domain 2>/dev/null | tr '[:lower:]' '[:upper:]')
+  case "$part" in *SG*) flag="SG" ;; *) flag="ID" ;; esac
+  url="https://api.telegram.org/bot${key}/sendMessage"
+  curl -s --max-time 10 -d "chat_id=${chatid}" \
+    -d "parse_mode=html" \
+    -d "text=%F0%9F%9A%AB%20<b>Limit%20IP%20SSH</b>%0A<b>Server</b>%20%3A%20${part}%20(${flag})%0A<b>User</b>%20%3A%20${1}%0A<b>Objek</b>%20%3A%20${2}%20(%24{3}%20max)%0A<b>Aksi</b>%20%3A%20${4}" \
+    "$url" >/dev/null 2>&1
+  return 0
+}
+
+# ---------------------------------------------------------------------------
+# kumpulan IP asli dari log ws & nginx (jendela = interval*10)
+# ---------------------------------------------------------------------------
+collect_ws_ips() {   # $1 = user, $2 = port sumber, $3 = epoch login
+  # ws log tidak menyebut user; korelasi: waktu login berdekatan (±5s)
+  local ep="$1" best_d=99 ip
+  while IFS= read -r line; do
+    ip=$(printf '%s' "$line" | grep -oP '(?<=client: )[0-9a-fA-F:.]+' | head -1)
+    [ -z "$ip" ] && continue
+    case "$ip" in 127.*|::1) continue ;; esac
+    ts=$(printf '%s' "$line" | awk '{print $1" "$2" "$3}')
+    wep=$(date -d "$ts" +%s 2>/dev/null) || continue
+    d=$(( wep > ep ? wep - ep : ep - wep ))
+    if (( d < best_d && d <= 5 )); then best_d=$d; printf '%s' "$ip"; return 0; fi
+  done < <(journalctl -u ws --since "-3 min" --no-pager 2>/dev/null | grep 'client:')
+  return 1
+}
+
+collect_nginx_ips() {  # $1 = epoch login
+  local ep="$1" best_d=99 ip ts wep d
+  while IFS= read -r line; do
+    ip=$(printf '%s' "$line" | awk -F'[][]| ' '{print $4}')
+    case "$ip" in ''|*[!0-9a-fA-F:.]*) continue ;; esac
+    case "$ip" in 127.*|::1) continue ;; esac
+    ts=$(printf '%s' "$line" | grep -oP '^\[\K[^]]+')
+    wep=$(date -d "$ts" +%s 2>/dev/null) || continue
+    d=$(( wep > ep ? wep - ep : ep - wep ))
+    if (( d < best_d && d <= 5 )); then best_d=$d; printf '%s' "$ip"; return 0; fi
+  done < <(tail -800 /var/log/nginx/access.log 2>/dev/null)
+  return 1
+}
+
+# ---------------------------------------------------------------------------
+# siklus utama
+# ---------------------------------------------------------------------------
+log "start (mode=${IPLIMIT_MODE}, interval=${IPLIMIT_INTERVAL}s, grace=${IPLIMIT_GRACE}s)"
 
 while true; do
-    echo "Memulai proses monitoring SSHWS."
-    # Mendapatkan daftar pengguna
-    cat /etc/passwd | grep "/home/" | cut -d":" -f1 > /tmp/userssh.txt
-    username1=( `cat "/tmp/userssh.txt" `);
-    i="0";
-    for user in "${username1[@]}"
-    do
-        username[$i]=`echo $user | sed 's/'\''//g'`;
-        jumlah[$i]=0;
-        i=$i+1;
+  # user valid (punya home, bukan sistem)
+  mapfile -t USERS < <(awk -F: '$3>=1000 && $1!="nobody" {print $1}' /etc/passwd)
+
+  declare -A U_KEYTIME=()   # "user|objek" -> last epoch
+  declare -A U_RAWIP=()     # user -> daftar IP mentah
+
+  # --- sesi aktif: port -> user (untuk memastikan user dari port)
+  declare -A PORT2USER=()
+  while read -r recv send local peer procs; do
+    case "$local" in *:2222|*:22|*:109|*:143) ;; *) continue ;; esac
+    pid=$(printf '%s' "$procs" | grep -oP 'pid=\K[0-9]+' | head -1)
+    [ -z "$pid" ] && continue
+    u=$(ps -o user= -p "$pid" 2>/dev/null | tr -d ' ')
+    [ -z "$u" ] || [ "$u" = "root" ] && continue
+    PORT2USER["${peer##*:}"]="$u"
+  done < <(ss -tnp state established 2>/dev/null)
+
+  # --- baca login terbaru dari auth.log
+  while IFS= read -r line; do
+    u=$(printf '%s' "$line" | grep -oP "for '\K[^']+")
+    p=$(printf '%s' "$line" | grep -oP ':([0-9]+)$' | tr -d ':')
+    [ -z "$u" ] || [ -z "$p" ] && continue
+    ts=$(printf '%s' "$line" | awk '{print $1" "$2" "$3}')
+    ep=$(date -d "$ts" +%s 2>/dev/null) || continue
+    [ -n "${PORT2USER[$p]:-}" ] && u="${PORT2USER[$p]}"
+
+    ip=$(collect_ws_ips "$ep") || ip=$(collect_nginx_ips "$ep")
+    if [ -z "$ip" ]; then
+      # jalur raw SSH: tidak bisa dipastikan -> lewati (jangan salah kunci)
+      continue
+    fi
+
+    k="$(key_of "$ip")"
+    U_KEYTIME["$u|$k"]="$ep"
+    U_RAWIP["$u"]+="$ip "
+  done < <(grep "Password auth succeeded" "$LOG" 2>/dev/null | tail -300)
+
+  while IFS= read -r line; do
+    u=$(printf '%s' "$line" | awk '{print $11}')
+    p=$(printf '%s' "$line" | awk '{for(i=1;i<=NF;i++) if($i=="port") print $(i+1)}')
+    [ -z "$u" ] || [ -z "$p" ] && continue
+    id "$u" >/dev/null 2>&1 || continue
+    ts=$(printf '%s' "$line" | awk '{print $1" "$2" "$3}')
+    ep=$(date -d "$ts" +%s 2>/dev/null) || continue
+    [ -n "${PORT2USER[$p]:-}" ] && u="${PORT2USER[$p]}"
+
+    ip=$(collect_ws_ips "$ep") || ip=$(collect_nginx_ips "$ep")
+    [ -z "$ip" ] && continue
+
+    k="$(key_of "$ip")"
+    U_KEYTIME["$u|$k"]="$ep"
+    U_RAWIP["$u"]+="$ip "
+  done < <(grep "Accepted password for" "$LOG" 2>/dev/null | tail -300)
+
+  # --- evaluasi per user
+  NOW=$(date +%s)
+  for u in "${USERS[@]}"; do
+    declare -A seen=()
+    n_cur=0
+    for key in "${!U_KEYTIME[@]}"; do
+      ku="${key%%|*}"; ko="${key#*|}"
+      [ "$ku" = "$u" ] || continue
+      ep="${U_KEYTIME[$key]}"
+      # grace: lewati bila terlalu lama
+      (( NOW - ep > IPLIMIT_GRACE * 20 )) && continue
+      [ -n "${seen[$ko]:-}" ] || { seen["$ko"]=1; n_cur=$((n_cur+1)); }
     done
+    [ "$n_cur" -eq 0 ] && continue
 
-    # Array untuk menyimpan kombinasi unik user dan IP
-    declare -A login_session
+    lim="$(limit_of "$u")"
+    if (( n_cur > lim )); then
+      cnt_file="/tmp/iplimit-count-${u}"
+      c=0
+      [ -f "$cnt_file" ] && c=$(cat "$cnt_file" 2>/dev/null)
+      c=$((c+1)); echo "$c" > "$cnt_file"
 
-    # Memproses pengguna dari file log Dropbear
-    grep -i "Password auth succeeded" "$LOG" | grep -i dropbear > /tmp/log-db.txt
-    for PID in $(ps aux | grep -i dropbear | awk '{print $2}'); do
-        if grep -q "dropbear\[$PID\]" /tmp/log-db.txt; then
-            USER=$(grep "dropbear\[$PID\]" /tmp/log-db.txt | awk '{print $10}' | sed 's/'\''//g')
-            IP=$(grep "dropbear\[$PID\]" /tmp/log-db.txt | awk '{print $12}')
+      rawips=$(printf '%s' "${U_RAWIP[$u]}" | tr ' ' '\n' | grep -v '^$' | sort -u | tr '\n' ' ')
+      log "OVER user=$u objek=$n_cur limit=$lim (ke-$c) ip=[$rawips]"
 
-            if [[ -z "${login_session[$USER-$IP]}" ]]; then
-                for i in "${!username[@]}"; do
-                    if [[ "${username[$i]}" == "$USER" ]]; then
-                        jumlah[$i]=$((jumlah[$i] + 1))
-                        pid[$i]+="$PID "
-                    fi
-                done
-                login_session["$USER-$IP"]=1
-            fi
-        fi
-    done
+      if (( c == 3 )); then
+        passwd -l "$u" >/dev/null 2>&1
+        echo "unlocklimitip ssh $u" | at now + 15 minutes >/dev/null 2>&1
+        send_notif "$u" "$n_cur" "$lim" "lock 15 menit"
+        log "LOCK15 user=$u"
+      elif (( c >= 4 )); then
+        passwd -l "$u" >/dev/null 2>&1
+        send_notif "$u" "$n_cur" "$lim" "lock permanen"
+        log "LOCKPERM user=$u"
+      fi
+    else
+      rm -f "/tmp/iplimit-count-${u}" 2>/dev/null
+    fi
+    unset seen
+  done
 
-    # Memproses pengguna dari file log SSHD
-    grep -i "Accepted password for" "$LOG" | grep -i sshd > /tmp/log-db.txt
-    for PID in $(ps aux | grep "\[priv\]" | awk '{print $2}'); do
-        if grep -q "sshd\[$PID\]" /tmp/log-db.txt; then
-            USER=$(grep "sshd\[$PID\]" /tmp/log-db.txt | awk '{print $9}')
-            IP=$(grep "sshd\[$PID\]" /tmp/log-db.txt | awk '{print $11}')
-
-            if [[ -z "${login_session[$USER-$IP]}" ]]; then
-                for i in "${!username[@]}"; do
-                    if [[ "${username[$i]}" == "$USER" ]]; then
-                        jumlah[$i]=$((jumlah[$i] + 1))
-                        pid[$i]+="$PID "
-                    fi
-                done
-                login_session["$USER-$IP"]=1
-            fi
-        fi
-    done
-
-    for i in ${!username[*]}
-    do
-        if [ -e "/etc/kyt/limit/ssh/ip/${username[$i]}" ]; then
-            iplimit=$(cat /etc/kyt/limit/ssh/ip/${username[$i]})
-            MAX=$((iplimit * 2))
-        else
-            MAX=2
-            echo "2" > /etc/kyt/limit/ssh/ip/${username[$i]}
-        fi
-
-        if [ "$MAX" -eq 0 ]; then
-            MAX=2
-            echo "2" > /etc/kyt/limit/ssh/ip/${username[$i]}
-        fi
-
-        STATUS=$(passwd -S ${username[$i]} | awk '{print $2}')
-        if [ "$STATUS" == "L" ]; then
-        echo "User ${username[$i]} terkunci, melewati proses."
-        continue
-        fi
-
-        echo "Memproses User : [Login: ${jumlah[$i]}, Limit: $((MAX / 2))] ${username[$i]}"
-        if [ ${jumlah[$i]} -gt $MAX ]; then
-
-            echo "${username[$i]}" >> /tmp/lockipssh.txt
-
-            if [[ $(grep -c "${username[$i]}" /tmp/lockipssh.txt) -gt 3 ]]; then
-            
-            echo "Lock ${username[$i]} 4X Multilogin."
-            passwd -l ${username[$i]};
-            sed -i "/${username[$i]}/d" /tmp/lockipssh.txt
-            send_logxx "${username[$i]}" "${jumlah[$i]}" "$((MAX / 2))"
-            echo "Notifikasi terkirim ke telegram."
-
-            if [ ${jumlah[$i]} -gt 5 ]; then
-            truncate -s 0 /var/log/auth.log
-            systemctl restart ssh > /dev/null 2>&1;
-            systemctl restart sshd > /dev/null 2>&1;
-            # systemctl restart ws > /dev/null 2>&1;
-            fi
-
-            if [ $OS -eq 1 ]; then
-                systemctl restart ssh > /dev/null 2>&1;
-            elif [ $OS -eq 2 ]; then
-                systemctl restart sshd > /dev/null 2>&1;
-            fi
-
-            continue
-            fi
-
-            if [[ $(grep -c "${username[$i]}" /tmp/lockipssh.txt) -gt 2 ]]; then
-            
-            echo "User ${username[$i]} melebihi batas login, unlock 15 menit."
-            echo "unlocklimitip ssh ${username[$i]}" | at now + 15 minutes &> /dev/null
-            passwd -l ${username[$i]};
-            send_logx "${username[$i]}" "${jumlah[$i]}" "$((MAX / 2))"
-            echo "Notifikasi terkirim ke telegram."
-
-            if [ ${jumlah[$i]} -gt 5 ]; then
-            truncate -s 0 /var/log/auth.log
-            systemctl restart ssh > /dev/null 2>&1;
-            systemctl restart sshd > /dev/null 2>&1;
-            # systemctl restart ws > /dev/null 2>&1;
-            fi
-
-            if [ $OS -eq 1 ]; then
-                systemctl restart ssh > /dev/null 2>&1;
-            elif [ $OS -eq 2 ]; then
-                systemctl restart sshd > /dev/null 2>&1;
-            fi
-
-            continue
-            fi
-
-            echo "User ${username[$i]} melebihi batas login, send notif!"
-            jumx=$(grep -c "${username[$i]}" /tmp/lockipssh.txt)
-            send_log "${username[$i]}" "${jumlah[$i]}" "$((MAX / 2))" "$jumx"
-
-            if [ ${jumlah[$i]} -gt 5 ]; then
-            truncate -s 0 /var/log/auth.log
-            systemctl restart ssh > /dev/null 2>&1;
-            systemctl restart sshd > /dev/null 2>&1;
-            # systemctl restart ws > /dev/null 2>&1;
-            fi
-
-            if [ $OS -eq 1 ]; then
-                systemctl restart ssh > /dev/null 2>&1;
-            elif [ $OS -eq 2 ]; then
-                systemctl restart sshd > /dev/null 2>&1;
-            fi
-
-            jumlah[$i]=0;
-            pid[$i]="";
-        fi
-        sleep 2
-    done
-
-    echo "Siklus monitoring selesai. sleep 120 detik!"
-    sleep 120
+  sleep "$IPLIMIT_INTERVAL"
 done
