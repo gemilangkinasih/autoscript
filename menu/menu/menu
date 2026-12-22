@@ -1,0 +1,162 @@
+#!/bin/bash
+# ████████╗░█████╗░██╗░░██╗░█████╗░██╗░░░██╗██████╗░███╗░░██╗
+# ╚══██╔══╝██╔══██╗██║░██╔╝██╔══██╗██║░░░██║██╔══██╗████╗░██║
+# ░░░██║░░░██║░░██║█████═╝░██║░░██║╚██╗░██╔╝██████╔╝██╔██╗██║
+# ░░░██║░░░██║░░██║██╔═██╗░██║░░██║░╚████╔╝░██╔═══╝░██║╚████║
+# ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
+# ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
+
+# --- tema SC (kotak bergradasi) ---
+if [ -r /etc/sc-1forcr/tema.sh ]; then
+  . /etc/sc-1forcr/tema.sh
+fi
+
+BICyan='\033[1;96m'       # Cyan
+BIWhite='\033[1;97m'      # White
+UWhite='\033[4;37m'       # White
+BIYellow='\033[1;93m'     # Yellow
+NC='\033[0m'
+
+RED="\033[31m"
+NC='\e[0m'
+GREEN='\033[0;32m'
+ORANGE='\033[0;33m'
+YELL='\033[0;33m'
+
+ipsaya=$(curl -sS ipv4.icanhazip.com)
+data_server=$(curl -v --insecure --silent https://google.com/ 2>&1 | grep Date | sed -e 's/< Date: //')
+date_list=$(date +"%Y-%m-%d" -d "$data_server")
+data_ip="https://raw.githubusercontent.com/gemilangkinasih/autoscript/main/register"
+checking_sc() {
+  useexp=$(wget -qO- $data_ip | grep $ipsaya | awk '{print $3}')
+  if [[ $date_list < $useexp ]]; then
+    echo -ne
+  else
+    clear
+    echo -e "${BIYellow}────────────────────────────────────────────${NC}"
+    echo -e "${BGWHITE}          404 NOT FOUND AUTOSCRIPT          ${NC}"
+    echo -e "${BIYellow}────────────────────────────────────────────${NC}"
+    echo -e ""
+    echo -e "${BIYellow}           ${RED}! PERMISSION DENIED !${NC}"
+    echo -e "${BIYellow}  Your VPS${NC} $ipsaya ${BIYellow}has been banned${NC}"
+    echo -e "${BIYellow}     Buy access permissions for scripts${NC}"
+    echo -e "${BIYellow}       Wa admin : wa.me/+6285196156105${NC}"
+    echo -e "${BIYellow}     Tele admin : t.me/gemilangkinasih${NC}"
+    echo -e "${BIYellow}────────────────────────────────────────────${NC}"
+    exit 0
+  fi
+}
+checking_sc
+
+clear
+# ---------- tampilan menu utama (tema SC) ----------
+if type sc_banner >/dev/null 2>&1; then
+  SC_W=64 sc_banner "GEMILANG KINASIH STORE"
+fi
+echo ""
+
+# daftar 2 kolom
+menu_item() {  # $1 nomor  $2 label  $3 lebar isi
+  local num="$1" label="$2" w="${3:-30}"
+  printf '  [%s] %-*s' "$num" $(( w - 8 )) "$label"
+}
+
+if type ui_init >/dev/null 2>&1; then
+  . /etc/sc-1forcr/tema.sh
+  sc_menu_open 64
+  g_box 0 64 "$(printf '  %s[01]%s SSHWS     %s[08]%s SET DOMAIN' \
+      "[1;36m" "[0m" "[1;36m" "[0m")"
+  g_box 0 64 "$(printf '  %s[02]%s VMESS     %s[09]%s RUNNING' \
+      "[1;36m" "[0m" "[1;36m" "[0m")"
+  g_box 0 64 "$(printf '  %s[03]%s VLESS     %s[10]%s DROP 2018/2019' \
+      "[1;36m" "[0m" "[1;36m" "[0m")"
+  g_box 0 64 "$(printf '  %s[04]%s TROJAN    %s[11]%s INSTALL BOT' \
+      "[1;36m" "[0m" "[1;36m" "[0m")"
+  g_box 0 64 "$(printf '  %s[05]%s SETING    %s[12]%s BANDWITH' \
+      "[1;36m" "[0m" "[1;36m" "[0m")"
+  g_box 0 64 "$(printf '  %s[06]%s TRIALL    %s[13]%s SPEEDTEST' \
+      "[1;36m" "[0m" "[1;36m" "[0m")"
+  g_box 0 64 "$(printf '  %s[07]%s BACKUP    %s[14]%s UPDATE SCRIPT' \
+      "[1;36m" "[0m" "[1;36m" "[0m")"
+  sc_menu_close 64
+  printf ' %sPress x or [ Ctrl+C ] • To-Exit%s\n' "[2m" "[0m"
+else
+  echo "  [01] SSHWS     [08] SET DOMAIN"
+  echo "  [02] VMESS     [09] RUNNING"
+  echo "  [03] VLESS     [10] DROP 2018/2019"
+  echo "  [04] TROJAN    [11] INSTALL BOT"
+  echo "  [05] SETING    [12] BANDWITH"
+  echo "  [06] TRIALL    [13] SPEEDTEST"
+  echo "  [07] BACKUP    [14] UPDATE SCRIPT"
+fi
+echo ""
+read -p " Select From Options ➤ " opt
+
+case $opt in
+1 | 01)
+clear
+m-sshws
+;;
+2 | 02)
+clear
+m-vmess
+;;
+3 | 03)
+clear
+m-vless
+;;
+4 | 04)
+clear
+m-trojan
+;;
+5 | 05)
+clear
+m-system;
+;;
+6 | 06)
+clear
+m-trial
+;;
+7 | 07)
+clear
+menu-backup
+;;
+8 | 08)
+clear
+addhost
+;;
+9 | 09)
+clear
+run
+;;
+10)
+clear
+insdrop
+;;
+11)
+clear
+m-bot
+;;
+12)
+clear
+bw
+;;
+13)
+clear
+speedtest
+;;
+14)
+clear
+wget -q https://raw.githubusercontent.com/gemilangkinasih/autoscript/main/update.sh && chmod +x update.sh && ./update.sh
+;;
+0 | 00)
+exit
+;;
+x)
+menu
+;;
+*)
+clear
+menu
+;;
+esac

@@ -1,0 +1,59 @@
+#!/bin/bash
+# ████████╗░█████╗░██╗░░██╗░█████╗░██╗░░░██╗██████╗░███╗░░██╗
+# ╚══██╔══╝██╔══██╗██║░██╔╝██╔══██╗██║░░░██║██╔══██╗████╗░██║
+# ░░░██║░░░██║░░██║█████═╝░██║░░██║╚██╗░██╔╝██████╔╝██╔██╗██║
+# ░░░██║░░░██║░░██║██╔═██╗░██║░░██║░╚████╔╝░██╔═══╝░██║╚████║
+# ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
+# ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
+
+# --- tema SC (kotak bergradasi) ---
+if [ -r /etc/sc-1forcr/tema.sh ]; then
+  . /etc/sc-1forcr/tema.sh
+fi
+
+clear
+if type sc_banner >/dev/null 2>&1; then sc_banner "PILIH JENIS PROTOKOL XRAY"; fi 
+echo "1. VMESS"
+echo "2. VLESS"
+echo "3. TROJAN"
+if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+read -p "Masukkan pilihan [1-3]: " protocol_choice
+
+# Tentukan tipe protokol berdasarkan pilihan
+case $protocol_choice in
+    1)
+        protocol="vmess"
+        ;;
+    2)
+        protocol="vless"
+        ;;
+    3)
+        protocol="trojan"
+        ;;
+    *)
+        echo "Pilihan tidak valid. Keluar."
+        exit 1
+        ;;
+esac
+
+# Meminta input pengguna
+read -p "Username : " username
+read -p "Exp [YYYY-MM-DD] : " expired
+read -p "UUID : " uuid
+
+# Validasi input
+if [[ -z "$username" || -z "$expired" || -z "$uuid" ]]; then
+    echo "Input tidak lengkap. Pastikan semua data terisi."
+    exit 1
+fi
+
+# Eksekusi perintah
+command="recoveryxrayx $protocol $username $expired $uuid"
+echo "$command" | at now + 0 minutes &> /dev/null
+
+# Konfirmasi eksekusi
+if [[ $? -eq 0 ]]; then
+    echo "Perintah berhasil dijadwalkan: $command"
+else
+    echo "Gagal menjadwalkan perintah."
+fi

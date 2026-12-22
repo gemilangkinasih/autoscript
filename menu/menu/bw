@@ -1,0 +1,205 @@
+#!/bin/bash
+# ████████╗░█████╗░██╗░░██╗░█████╗░██╗░░░██╗██████╗░███╗░░██╗
+# ╚══██╔══╝██╔══██╗██║░██╔╝██╔══██╗██║░░░██║██╔══██╗████╗░██║
+# ░░░██║░░░██║░░██║█████═╝░██║░░██║╚██╗░██╔╝██████╔╝██╔██╗██║
+# ░░░██║░░░██║░░██║██╔═██╗░██║░░██║░╚████╔╝░██╔═══╝░██║╚████║
+# ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
+# ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
+
+# --- tema SC (kotak bergradasi) ---
+if [ -r /etc/sc-1forcr/tema.sh ]; then
+  . /etc/sc-1forcr/tema.sh
+fi
+
+MYIP=$(wget -qO- ipinfo.io/ip);
+echo "Checking VPS"
+# Color
+RED='\033[0;31m'
+NC='\033[0m'
+GREEN='\033[0;32m'
+ORANGE='\033[0;33m'
+BLUE='\033[0;34m'
+YELL='\033[0;33m'
+PURPLE='\033[0;35m'
+CYAN='\033[0;36m'
+LIGHT='\033[0;37m'
+BGWHITE='\e[0;100;37m'
+
+clear 
+echo -e ""
+if type sc_banner >/dev/null 2>&1; then sc_banner "MENU MONITOR BANDWITH SERVER"; fi
+if type sc_line >/dev/null 2>&1; then
+  sc_menu_open
+  sc_line 01 "Lihat Total Bandwith Tersisa"
+  sc_line 02 "Tabel Penggunaan Setiap 5 Menit"
+  sc_line 03 "Tabel Penggunaan Setiap Jam"
+  sc_line 04 "Tabel Penggunaan Setiap Hari"
+  sc_line 05 "Tabel Penggunaan Setiap Bulan"
+  sc_line 06 "Tabel Penggunaan Setiap Tahun"
+  sc_line 07 "Tabel Penggunaan Tertinggi"
+  sc_line 08 "Statistik Penggunaan Setiap Jam"
+  sc_line 09 "Lihat Penggunaan Aktif Saat Ini"
+  sc_line 10 "Lihat Trafik Penggunaan Aktif Saat Ini [5s]"
+  sc_menu_close
+else
+  echo "  [01] Lihat Total Bandwith Tersisa"
+  echo "  [02] Tabel Penggunaan Setiap 5 Menit"
+  echo "  [03] Tabel Penggunaan Setiap Jam"
+  echo "  [04] Tabel Penggunaan Setiap Hari"
+  echo "  [05] Tabel Penggunaan Setiap Bulan"
+  echo "  [06] Tabel Penggunaan Setiap Tahun"
+  echo "  [07] Tabel Penggunaan Tertinggi"
+  echo "  [08] Statistik Penggunaan Setiap Jam"
+  echo "  [09] Lihat Penggunaan Aktif Saat Ini"
+  echo "  [10] Lihat Trafik Penggunaan Aktif Saat Ini [5s]"
+fi
+if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e ""
+read -p "Select From Options ➤ " opt
+
+case $opt in
+1)
+clear 
+if type sc_banner >/dev/null 2>&1; then sc_banner "TOTAL BANDWITH SERVER TERSISA"; fi
+echo -e ""
+
+vnstat
+
+echo -e ""
+if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e ""
+read -n 1 -s -r -p "Press any key to back on menu"
+bw
+;;
+
+2)
+clear 
+if type sc_banner >/dev/null 2>&1; then sc_banner "TOTAL BANDWITH SETIAP 5 MENIT"; fi
+echo -e ""
+
+vnstat -5
+
+echo -e ""
+if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e ""
+read -n 1 -s -r -p "Press any key to back on menu"
+bw
+;;
+
+3)
+clear 
+if type sc_banner >/dev/null 2>&1; then sc_banner "TOTAL BANDWITH SETIAP JAM"; fi
+echo -e ""
+
+vnstat -h
+
+echo -e ""
+if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e ""
+read -n 1 -s -r -p "Press any key to back on menu"
+bw
+;;
+
+4)
+clear 
+if type sc_banner >/dev/null 2>&1; then sc_banner "TOTAL BANDWITH SETIAP HARI"; fi
+echo -e ""
+
+vnstat -d
+
+echo -e ""
+if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e ""
+read -n 1 -s -r -p "Press any key to back on menu"
+bw
+;;
+
+5)
+clear 
+if type sc_banner >/dev/null 2>&1; then sc_banner "TOTAL BANDWITH SETIAP BULAN"; fi
+echo -e ""
+
+vnstat -m
+
+echo -e ""
+if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e ""
+read -n 1 -s -r -p "Press any key to back on menu"
+bw
+;;
+
+6)
+clear 
+if type sc_banner >/dev/null 2>&1; then sc_banner "TOTAL BANDWITH SETIAP TAHUN"; fi
+echo -e ""
+
+vnstat -y
+
+echo -e ""
+if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e ""
+read -n 1 -s -r -p "Press any key to back on menu"
+bw
+;;
+
+7)
+clear 
+if type sc_banner >/dev/null 2>&1; then sc_banner "TOTAL BANDWITH TERTINGGI"; fi
+echo -e ""
+
+vnstat -t
+
+echo -e ""
+if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e ""
+read -n 1 -s -r -p "Press any key to back on menu"
+bw
+;;
+
+8)
+clear 
+if type sc_banner >/dev/null 2>&1; then sc_banner "STATISTIK TERPAKAI SETIAP JAM"; fi
+echo -e ""
+
+vnstat -hg
+
+echo -e ""
+if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e ""
+read -n 1 -s -r -p "Press any key to back on menu"
+bw
+;;
+
+9)
+clear 
+if type sc_banner >/dev/null 2>&1; then sc_banner "LIVE BANDWITH SAAT INI"; fi
+echo -e "Press [ Ctrl+C ] » To-Exit"
+echo -e ""
+
+vnstat -l
+
+echo -e ""
+if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e ""
+read -n 1 -s -r -p "Press any key to back on menu"
+bw
+;;
+
+10)
+clear 
+if type sc_banner >/dev/null 2>&1; then sc_banner "LIVE TRAFIK PENGGUNAAN BANDWITH"; fi
+echo -e ""
+
+vnstat -tr
+
+echo -e ""
+if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e ""
+read -n 1 -s -r -p "Press any key to back on menu"
+bw
+;;
+
+0) clear ; menu ; exit ;;
+x) exit ;;
+*) echo "Pilihan anda tidak tersedia! " ; sleep 1 ; bw ;;
+esac

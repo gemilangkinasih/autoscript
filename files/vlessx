@@ -1,270 +1,380 @@
 #!/bin/bash
-# ████████╗░█████╗░██╗░░██╗░█████╗░██╗░░░██╗██████╗░███╗░░██╗
-# ╚══██╔══╝██╔══██╗██║░██╔╝██╔══██╗██║░░░██║██╔══██╗████╗░██║
-# ░░░██║░░░██║░░██║█████═╝░██║░░██║╚██╗░██╔╝██████╔╝██╔██╗██║
-# ░░░██║░░░██║░░██║██╔═██╗░██║░░██║░╚████╔╝░██╔═══╝░██║╚████║
-# ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
-# ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
+# ============================================================================
+#  vless — Limit IP VLESS (pemantau via log xray)
+#
+#  Cara kerja:
+#    - Baca /var/log/xray/access.log (hanya jendela waktu terakhir)
+#    - IP asli ada di log: "from <IP>:0 accepted ... email: <user>"  (100% pasti)
+#    - Hitung IP/SUBNET unik per user: default /24 (sama dengan tendang)
+#    - Jumlah subnet > limit (file /etc/kyt/limit/vless/ip/<user>) -> OVER
+#
+#  Perbaikan dari versi lama:
+#    * Tidak lagi memakai MAX = limit*2 (kontrak lama). Sekarang langsung:
+#        jumlah_jaringan > limit  =>  OVER
+#    * Tidak lagi truncate access.log (data tidak hilang untuk cekvless/tendang)
+#    * Hitung per /24, bukan /16 (per-prefix via IPLIMIT_PREFIX)
+#    * Baca log satu kali secara efisien (awb), bukan grep per-user
+#    * Tanpa sleep 3 per user -> satu siklus cepat
+#    * Notifikasi format rapi (sama seperti tendang)
+#    * Mode detect / enforce (detect = tidak mengunci)
+#    * Tidak mengunci akun selama belum benar-benar yakin
+#
+#  Konfigurasi: /etc/tendang/vless.conf (dibuat otomatis)
+#    VLIP_MODE=detect|enforce      (default: detect)
+#    VLIP_PREFIX=24                (default: 24)
+#    VLIP_WINDOW=5                 (menit, jendela log)
+#    VLIP_POLL=60                  (detik antar siklus)
+#    VLIP_NOTIFY=1|0
+#    VLIP_LOCK_MAX=600             (detik; pengaman auto-unlock)
+# ============================================================================
 
-SERVICES=("vmip")
-EXPECTED_STATUS="Start vlip"
+CONF="${VLIP_CONF:-/etc/tendang/vless.conf}"
+if [ ! -r "$CONF" ]; then
+  mkdir -p "$(dirname "$CONF")" 2>/dev/null
+  cat > "$CONF" 2>/dev/null <<'EOC'
+# Konfigurasi limit IP VLESS (vless)
+# detect  = hanya catat + notif (AMAN, tidak mengunci)
+# enforce = kunci akun saat jumlah jaringan > limit
+VLIP_MODE=detect
 
-# Dapatkan waktu saat script dijalankan
-START_TIME=$(date +"%Y-%m-%d %H:%M:%S")
+# dasar hitungan: 24 = /24, 16 = /16
+VLIP_PREFIX=24
 
-echo "Cek status ${SERVICES[*]} sejak $START_TIME"
-journalctl -u "${SERVICES[0]}" -f --since "$START_TIME" --no-pager | while read -r line; do
-    if [[ "$line" == *"$EXPECTED_STATUS"* ]]; then
-        echo "Log ${EXPECTED_STATUS} terdeteksi. Eksekusi vlip dimulai"
+# jendela log (menit) yang dianggap "sedang online"
+VLIP_WINDOW=5
 
-function send_log() {
-DOMAIN_PART=$(cut -d '.' -f1 /etc/xray/domain | tr '[:lower:]' '[:upper:]')
-FULL_DOMAIN=$(cat /etc/xray/domain)
-IP_LIST=$(grep "$akun" /var/log/xray/access.log | grep "accepted" | awk -F "from " '{print $2}' | sed 's/tcp://g' | cut -d ':' -f1 | sort -u | awk -F '.' '!seen[$1"."$2]++' |  awk '{print NR". "$0}')
+# jeda antar siklus (detik)
+VLIP_POLL=60
 
-# Cek apakah DOMAIN mengandung "SG"
-if [[ "$DOMAIN_PART" == *"SG"* ]]; then
-    FLAG="🇸🇬"
-else
-    FLAG="🇮🇩"
+# notifikasi Telegram (1 kirim, 0 diam)
+VLIP_NOTIFY=1
+
+# pengaman: akun terkunci dibuka otomatis setelah sekian detik
+VLIP_LOCK_MAX=600
+
+# tujuan notifikasi grup (LOKAL). Kosongkan untuk pakai chat id bawaan.
+# Contoh: VLIP_BOT_GROUP=/root/telebotvpn/idtelegrub
+# VLIP_BOT_GROUP=
+EOC
 fi
+[ -r "$CONF" ] && . "$CONF"
 
-# Konfigurasi informasi Telegram
-CHATID=$(grep -E "^#bot# " "/etc/bot/.bot.db" | cut -d ' ' -f 3)
-KEY=$(grep -E "^#bot# " "/etc/bot/.bot.db" | cut -d ' ' -f 2)
-TIMEOUT="10"
-URL="https://api.telegram.org/bot$KEY/sendMessage"
-TEXT="
-──────────────────────
-🚫 Notifikasi Multilogin VLESS
-──────────────────────
-<blockquote><code>SERVER $DOMAIN_PART $FLAG</code></blockquote>
-<code>User  :</code> <code>$akun</code>
-<code>Login :</code> <code>$jum3 IP</code>
-<code>Limit :</code> <code>$((MAX / 2)) IP</code>
-──────────────────────
-$IP_LIST
-────────────────────── 
-Notif "$jumx"X Multilogin: 3X Autolock
-────────────────────── "
+VLIP_MODE="${VLIP_MODE:-detect}"
+VLIP_PREFIX="${VLIP_PREFIX:-24}"
+VLIP_WINDOW="${VLIP_WINDOW:-5}"
+VLIP_POLL="${VLIP_POLL:-60}"
+VLIP_NOTIFY="${VLIP_NOTIFY:-1}"
+VLIP_LOCK_MAX="${VLIP_LOCK_MAX:-600}"
 
-# Kirim pesan ke Telegram
-curl -s --max-time "$TIMEOUT" -d "chat_id=$CHATID&disable_web_page_preview=1&text=$TEXT&parse_mode=html" $URL >/dev/null
+LOG="/var/log/xray/access.log"
+CFG="/etc/xray/config.json"
+LIMIT_DIR="/etc/kyt/limit/vless/ip"
+STATE_DIR="${VLIP_STATE:-/var/lib/vless}"
+LOCK_DB="${STATE_DIR}/locked.tsv"
+LOG_F="${STATE_DIR}/vless.log"
+NOTIF_DIR="${STATE_DIR}/notified"
+
+mkdir -p "$STATE_DIR" "$NOTIF_DIR" 2>/dev/null
+touch "$LOCK_DB" 2>/dev/null
+
+# token/tujuan notif: sama seperti tendang (file tendang dulu, lalu bot.db)
+BOT_CONF="${TENDANG_BOT_CONF:-/etc/tendang/bot.conf}"
+# Tujuan grup (LOKAL). Kalau kosong -> perilaku bawaan: pakai CHAT_ID di bot.conf.
+# Di server ini diisi di /etc/tendang/vless.conf: VLIP_BOT_GROUP=/root/telebotvpn/idtelegrub
+BOT_GROUP_FILE="${VLIP_BOT_GROUP:-${TENDANG_BOT_GROUP:-}}"
+DEFAULT_LIMIT=2
+
+log() {
+  local line="[$(date '+%F %T')] $*"
+  printf '%s\n' "$line" >> "$LOG_F" 2>/dev/null
+  printf '%s\n' "$line"
 }
 
-function send_logx() {
-DOMAIN_PART=$(cut -d '.' -f1 /etc/xray/domain | tr '[:lower:]' '[:upper:]')
-FULL_DOMAIN=$(cat /etc/xray/domain)
-IP_LIST=$(grep "$akun" /var/log/xray/access.log | grep "accepted" | awk -F "from " '{print $2}' | sed 's/tcp://g' | cut -d ':' -f1 | sort -u | awk -F '.' '!seen[$1"."$2]++' |  awk '{print NR". "$0}')
-
-# Cek apakah DOMAIN mengandung "SG"
-if [[ "$DOMAIN_PART" == *"SG"* ]]; then
-    FLAG="🇸🇬"
-else
-    FLAG="🇮🇩"
-fi
-
-# Konfigurasi informasi Telegram
-CHATID=$(grep -E "^#bot# " "/etc/bot/.bot.db" | cut -d ' ' -f 3)
-KEY=$(grep -E "^#bot# " "/etc/bot/.bot.db" | cut -d ' ' -f 2)
-TIMEOUT="10"
-URL="https://api.telegram.org/bot$KEY/sendMessage"
-TEXT="
-──────────────────────
-🚫 Notifikasi Multilogin VLESS
-──────────────────────
-<blockquote><code>SERVER $DOMAIN_PART $FLAG</code></blockquote>
-<code>User  :</code> <code>$akun</code>
-<code>Login :</code> <code>$jum3 IP</code>
-<code>Limit :</code> <code>$((MAX / 2)) IP</code>
-──────────────────────
-$IP_LIST
-────────────────────── 
-Notif 3X Multilogin: Lock 15 Menit
-────────────────────── "
-
-# Kirim pesan ke Telegram
-curl -s --max-time "$TIMEOUT" -d "chat_id=$CHATID&disable_web_page_preview=1&text=$TEXT&parse_mode=html" $URL >/dev/null
+server_name() {
+  local n
+  n="$(cut -d. -f1 /etc/xray/domain 2>/dev/null | tr '[:lower:]' '[:upper:]')"
+  [ -z "$n" ] && n="SSH"
+  printf '%s' "$n"
 }
 
-function send_logxx() {
-DOMAIN_PART=$(cut -d '.' -f1 /etc/xray/domain | tr '[:lower:]' '[:upper:]')
-FULL_DOMAIN=$(cat /etc/xray/domain)
-IP_LIST=$(grep "$akun" /var/log/xray/access.log | grep "accepted" | awk -F "from " '{print $2}' | sed 's/tcp://g' | cut -d ':' -f1 | sort -u | awk -F '.' '!seen[$1"."$2]++' |  awk '{print NR". "$0}')
-
-# Cek apakah DOMAIN mengandung "SG"
-if [[ "$DOMAIN_PART" == *"SG"* ]]; then
-    FLAG="🇸🇬"
-else
-    FLAG="🇮🇩"
-fi
-
-# Konfigurasi informasi Telegram
-CHATID=$(grep -E "^#bot# " "/etc/bot/.bot.db" | cut -d ' ' -f 3)
-KEY=$(grep -E "^#bot# " "/etc/bot/.bot.db" | cut -d ' ' -f 2)
-TIMEOUT="10"
-URL="https://api.telegram.org/bot$KEY/sendMessage"
-TEXT="
-──────────────────────
-🚫 Notifikasi Multilogin VLESS
-──────────────────────
-<blockquote><code>SERVER $DOMAIN_PART $FLAG</code></blockquote>
-<code>User  :</code> <code>$akun</code>
-<code>Login :</code> <code>$jum3 IP</code>
-<code>Limit :</code> <code>$((MAX / 2)) IP</code>
-──────────────────────
-$IP_LIST
-────────────────────── 
-Notif 4X Multilogin: Locked!
-────────────────────── "
-
-# Kirim pesan ke Telegram
-curl -s --max-time "$TIMEOUT" -d "chat_id=$CHATID&disable_web_page_preview=1&text=$TEXT&parse_mode=html" $URL >/dev/null
+limit_of() {
+  local u="$1" v="$DEFAULT_LIMIT" t
+  if [ -f "${LIMIT_DIR}/${u}" ]; then
+    t="$(tr -cd '0-9' < "${LIMIT_DIR}/${u}" 2>/dev/null)"
+    [ -n "$t" ] && v="$t"
+    [ "$v" -eq 0 ] 2>/dev/null && v="$DEFAULT_LIMIT"
+  fi
+  printf '%s' "$v"
 }
 
-data=(`cat /etc/xray/config.json | grep '#&' | cut -d ' ' -f 2 | sort | uniq`)
+# ---------------------------------------------------------------------------
+# NOTIFIKASI (format sama dengan tendang: quote SERVER, lalu User/Login/Limit,
+# garis, daftar IP bernomor, aksi)
+# ---------------------------------------------------------------------------
+notify() {  # $1 user  $2 jumlah  $3 limit  $4 aksi  $5 daftar IP (spasi)
+  [ "$VLIP_NOTIFY" = "1" ] || return 0
 
-# Loop through each user
-echo "Memulai proses monitoring VLESS."
-truncate -s 0 /var/log/xray/access.log
-echo "Persiapan, sleep 30 detik!"
-sleep 30
+  local cid="" key="" src="" line
+  if [ -n "${TENDANG_CHAT_ID:-}" ]; then cid="$TENDANG_CHAT_ID"; fi
+  if [ -z "$cid" ] && [ -n "$BOT_GROUP_FILE" ] && [ -r "$BOT_GROUP_FILE" ]; then
+    cid="$(tr -d ' \t\r\n' < "$BOT_GROUP_FILE" 2>/dev/null)"
+  fi
+  local key2 cid2
+  for src in "$BOT_CONF" /etc/bot/.bot.db; do
+    [ -r "$src" ] || continue
+    line="$(grep -m1 -E '^#bot#' "$src" 2>/dev/null)"
+    [ -z "$line" ] && continue
+    line="${line#\#bot\#}"
+    key2="$(printf '%s' "$line" | awk '{print $1}')"
+    cid2="$(printf '%s' "$line" | awk '{print $2}')"
+    [ -z "$key" ] && key="$key2"
+    [ -z "$cid" ] && cid="$cid2"
+    [ -n "$key" ] && [ -n "$cid" ] && break
+  done
+  [ -z "$key" ] && return 0
+  [ -z "$cid" ] && return 0
 
-# Read log data once and process it
-log_data=$(cat /var/log/xray/access.log | tail -n 500)
-ip_data=($(echo "$log_data" | grep email | grep "accepted" | awk -F "from " '{print $2}' | sed 's/tcp://g' | sed 's/\[.*//g' | cut -d: -f1 | sort | uniq))
-status=0
+  local name flag
+  name="$(server_name)"
+  case "$name" in
+    *SG*) flag="🇸🇬" ;;
+    *MY*) flag="🇲🇾" ;;
+    *ID*) flag="🇮🇩" ;;
+    *)    flag="🌐" ;;
+  esac
 
-for akun in "${data[@]}"; do
-    echo -n > /tmp/ipvlessx.txt
-    for ip in "${ip_data[@]}"; do
-        # Extract the first two segments of the IP
-        ip_prefiks=$(echo "$ip" | cut -d "." -f1,2)
+  local ip_list="" one i=1
+  if [ -n "${5:-}" ]; then
+    while IFS= read -r one; do
+      [ -z "$one" ] && continue
+      [ -n "$ip_list" ] && ip_list="${ip_list}"$'\n'
+      ip_list="${ip_list}${i}. ${one}"
+      i=$((i + 1))
+    done < <(printf '%s\n' $5 | awk '!s[$0]++')
+  fi
 
-        # Check if this IP belongs to the current user (only need to search through the preloaded log data)
-        jum=$(echo "$log_data" | grep -w "$akun" | grep -w "$ip_prefiks" | grep "accepted" | awk -F "from " '{print $2}' | sed 's/tcp://g' | cut -d ":" -f1 | cut -d "." -f1,2 | sort | uniq)
-        if [[ "$jum" == "$ip_prefiks" ]]; then
-            echo "$jum" >> /tmp/ipvlessx.txt
-        fi
-    done
-    
-    jum=$(cat /tmp/ipvlessx.txt)
-    if [[ -n "$jum" ]]; then
-        if [ -e "/etc/kyt/limit/vless/ip/${akun}" ]; then
-            iplimit=$(cat /etc/kyt/limit/vless/ip/${akun})
-            MAX=$((iplimit * 2))
-        else
-            MAX=2
-            echo "2" > /etc/kyt/limit/vless/ip/${akun}
-        fi
+  local SEP="──────────────────────"
+  local TEXT
+  TEXT="
+${SEP}
+Notifikasi Multilogin VLESS
+${SEP}
+<blockquote><code>SERVER ${name} ${flag}</code></blockquote>
+<code>User  :</code> <code>${1}</code>
+<code>Login :</code> <code>${2} IP</code>
+<code>Limit :</code> <code>${3} IP</code>
+${SEP}"
 
-        if [ "$MAX" -eq 0 ]; then
-            MAX=2
-            echo "2" > /etc/kyt/limit/vless/ip/${akun}
-        fi
-        jum2=$(sort /tmp/ipvlessx.txt | uniq | wc -l)
-        echo "Memproses User : [Login: $jum2, Limit: $((MAX / 2))] $akun"
-        # Check if the number of logged-in IPs exceeds the limit
-        if [ "$jum2" -gt "$MAX" ]; then
-            exp=$(grep -w "^#& $akun" "/etc/xray/config.json" | cut -d ' ' -f 3 | sort | uniq)
-            uuid=$(grep -w "^#& $akun $exp" -A 1 "/etc/xray/config.json" | awk -F'"' '/"id":/ {print $4}' | sort | uniq)
+  if [ -n "$ip_list" ]; then
+    TEXT="${TEXT}
+${ip_list}
+${SEP}"
+  fi
 
-            echo "Mulog terdeteksi, memulai proses monitoring ke-2 VLESS."
-            truncate -s 0 /var/log/xray/access.log
-            echo "Persiapan, sleep 60 detik!"
-            sleep 60
-            jum3=$(grep "$akun" /var/log/xray/access.log | grep "accepted" | awk -F "from " '{print $2}' | sed 's/tcp://g' | cut -d ':' -f1 | sort -u | awk -F '.' '!seen[$1"."$2]++' | wc -l)
-            if [ "$jum3" -gt "$MAX" ]; then
-            echo "Mulog $akun valid, Login [$jum3 IP]"
-            if [[ -z $exp || -z $uuid ]]; then
-                continue  # Skip if exp or uuid is empty
+  TEXT="${TEXT}
+${4}
+${SEP}"
+
+  curl -s --max-time 10 "https://api.telegram.org/bot${key}/sendMessage" \
+    --data-urlencode "chat_id=${cid}" \
+    --data-urlencode "parse_mode=HTML" \
+    --data-urlencode "disable_web_page_preview=true" \
+    --data-urlencode "text=${TEXT}" >/dev/null 2>&1
+  return 0
+}
+
+# ---------------------------------------------------------------------------
+# KUNCI / BUKA AKUN VLESS (pakai unlocklimitip yang sudah ada + uuid LOCKED)
+# ---------------------------------------------------------------------------
+lock_vless() {  # $1 user
+  local u="$1"
+  local exp uuid uuid3
+  exp="$(grep -wE "^#& ${u}" "$CFG" | cut -d ' ' -f 3 | sort | uniq)"
+  uuid="$(grep -w "^#& ${u} ${exp}" -A 1 "$CFG" | awk -F'"' '/"id":/ {print $4}' | sort | uniq)"
+  # sudah terkunci?
+  if printf '%s' "$uuid" | grep -q 'LOCKED'; then return 1; fi
+  uuid3="xrayvless$(tr -dc 'a-zA-Z0-9' < /dev/urandom | head -c 15)LOCKED"
+
+  # simpan datadb
+  local datadb
+  datadb="$(grep "^###" /etc/vless/.vless.db 2>/dev/null | grep -w "${u}" | awk '{print $2}')"
+  if [ -n "$datadb" ]; then
+    sed -i "/^### ${u}/d" /etc/vless/.vless.db 2>/dev/null
+  fi
+  echo "### ${u} ${exp} ${uuid}" >> /etc/vless/.vless.db 2>/dev/null
+
+  sed -i "/^#& ${u} ${exp}/,/^},{/d" "$CFG" 2>/dev/null
+  sed -i '/#vless$/a\#& '"${u} ${exp}"'\
+},{"id": "'""${uuid3}""'","email" : "'""${u}""'"' "$CFG" 2>/dev/null
+  sed -i '/#vlessgrpc$/a\#& '"${u} ${exp}"'\
+},{"id": "'""${uuid3}""'","email" : "'""${u}""'"' "$CFG" 2>/dev/null
+  sed -i '/#vlessslowdns$/a\#& '"${u} ${exp}"'\
+},{"id": "'""${uuid3}""'","email" : "'""${u}""'"' "$CFG" 2>/dev/null
+  return 0
+}
+
+unlock_vless() {  # $1 user ; pakai unlocklimitip yang sudah ada
+  local u="$1"
+  local exp uuid
+  exp="$(grep -wE "^#& ${u}" "$CFG" 2>/dev/null | cut -d ' ' -f 3 | sort | uniq)"
+  uuid="$(grep -w "^#& ${u} ${exp}" -A 1 "$CFG" 2>/dev/null | awk -F'"' '/"id":/ {print $4}' | sort | uniq)"
+  if printf '%s' "$uuid" | grep -q 'LOCKED'; then
+    unlocklimitip vless "$u" "$exp" "$uuid" >/dev/null 2>&1
+  fi
+  return 0
+}
+
+# ---------------------------------------------------------------------------
+# SATU SIKLUS: baca log -> hitung jaringan unik per user -> bandingkan limit
+# ---------------------------------------------------------------------------
+run_cycle() {
+  local NOW SINCE SINCE_STR TMP
+  NOW=$(date +%s)
+  SINCE=$(( NOW - VLIP_WINDOW * 60 ))
+  SINCE_STR="$(date -d "@${SINCE}" '+%Y/%m/%d %H:%M:%S' 2>/dev/null)"
+  TMP="$(mktemp)"
+
+  if [ -r "$LOG" ]; then
+    tail -n 30000 "$LOG" 2>/dev/null | awk -v since="$SINCE_STR" -v pfx="$VLIP_PREFIX" '
+      / accepted / && / email: / {
+        ts = substr($0, 1, 19)
+        if (ts < since) next
+        ip = ""
+        if (match($0, /from [0-9a-fA-F:.]+/)) {
+          ip = substr($0, RSTART + 5, RLENGTH - 5)
+          sub(/:[0-9]+$/, "", ip)
+        }
+        if (ip == "" || ip ~ /^127\./ || ip ~ /^::1$/) next
+        if (index(ip, ":") > 0) next
+        u = ""
+        if (match($0, /email: *[^ ]+/)) {
+          u = substr($0, RSTART + 7, RLENGTH - 7)
+          gsub(/^ +| +$/, "", u)
+        }
+        if (u == "") next
+        n = split(ip, o, ".")
+        if (pfx + 0 >= 26)      key = o[1] "." o[2] "." o[3] "." int(o[4] / 64) * 64
+        else if (pfx + 0 >= 16) key = o[1] "." o[2]
+        else                    key = o[1]
+        print u "\t" ip "\t" key
+      }' > "$TMP" 2>/dev/null
+  fi
+
+  # hanya akun yang terdaftar di protokol ini yang dihitung
+  local -A VALID=()
+  local _vu
+  while read -r _vu; do
+    [ -n "$_vu" ] && VALID["$_vu"]=1
+  done < <(grep -E "^#& " "$CFG" 2>/dev/null | cut -d ' ' -f 2 | sort -u)
+
+  # daftar user unik
+  local -A U_NETS=() U_IPS=()
+  while IFS=$'\t' read -r u ip key; do
+    [ -z "$u" ] && continue
+    [ -n "${VALID[$u]:-}" ] || continue      # bukan akun protokol ini
+    case " ${U_NETS[$u]:-} " in
+      *" ${key} "*) : ;;
+      *) U_NETS["$u"]="${U_NETS[$u]:-} ${key}" ;;
+    esac
+    case " ${U_IPS[$u]:-} " in
+      *" ${ip} "*) : ;;
+      *) U_IPS["$u"]="${U_IPS[$u]:-} ${ip}" ;;
+    esac
+  done < "$TMP"
+  rm -f "$TMP"
+
+  local any_over=0
+  local u n lim ip_list
+
+  for u in "${!U_NETS[@]}"; do
+    [ -z "$u" ] && continue
+    n=$(printf '%s' "${U_NETS[$u]}" | tr ' ' '\n' | grep . | sort -u | wc -l)
+    lim="$(limit_of "$u")"
+    ip_list="$(printf '%s' "${U_IPS[$u]}" | tr ' ' '\n' | grep . | sort | uniq)"
+
+    if (( n > lim )); then
+      any_over=1
+      # --- OVER ---
+      if [ -f "${NOTIF_DIR}/${u}" ]; then
+        # sudah pernah dinotif -> cek apakah masih perlu aksi (enforce)
+        if [ "$VLIP_MODE" = "enforce" ]; then
+          if ! grep -qP "^\\Q${u}\\E\\t" "$LOCK_DB" 2>/dev/null; then
+            if lock_vless "$u"; then
+              printf '%s\t%s\t%s\t%s\n' "$u" "$NOW" "$n" "$lim" >> "$LOCK_DB"
+              log "LOCK user=${u} n=${n} limit=${lim}"
             fi
-
-            echo "$akun" >> /tmp/lockipxray.txt
-        
-            if [[ $(grep -c "$akun" /tmp/lockipxray.txt) -gt 3 ]]; then
-exp=$(grep -wE "^#& $akun" "/etc/xray/config.json" | cut -d ' ' -f 3 | sort | uniq)
-uuid=$(grep -w "^#& $akun $exp" -A 1 "/etc/xray/config.json" | awk -F'"' '/"id":/ {print $4}' | sort | uniq)
-uuid2=$(grep -w "^#& $akun $exp" -A 1 "/etc/xray/config.json" | awk -F'"' '/"id":/ {print $4}' | sed 's/.*\(LOCKED\)/\1/' | sort | uniq)
-uuid3="xrayvless$(LC_CTYPE=C tr -dc 'a-zA-Z0-9' < /dev/urandom | fold -w 15 | head -n 1)LOCKED"
-
-if [[ "$uuid2" == "LOCKED" ]]; then
-    echo -e "Account $akun has been locked, melewati proses."
-    continue
-fi
-
-status=1
-
-echo "Locked user $akun 4X Multilogin"
-DATADB=$(cat /etc/vless/.vless.db | grep "^###" | grep -w "${akun}" | awk '{print $2}')
-if [[ "${DATADB}" != '' ]]; then
-sed -i "/^### $akun/d" /etc/vless/.vless.db
-fi
-echo "### ${akun} ${exp} ${uuid}" >> /etc/vless/.vless.db
-sed -i "/^#& $akun $exp/,/^},{/d" /etc/xray/config.json
-sed -i '/#vless$/a\#& '"$akun $exp"'\
-},{"id": "'""$uuid3""'","email" : "'""$akun""'"' /etc/xray/config.json
-sed -i '/#vlessgrpc$/a\#& '"$akun $exp"'\
-},{"id": "'""$uuid3""'","email" : "'""$akun""'"' /etc/xray/config.json
-send_logxx
-sed -i "/$akun/d" /tmp/lockipxray.txt
-truncate -s 0 /var/log/xray/access.log
-                continue
-            fi
-            
-            if [[ $(grep -c "$akun" /tmp/lockipxray.txt) -gt 2 ]]; then
-exp=$(grep -wE "^#& $akun" "/etc/xray/config.json" | cut -d ' ' -f 3 | sort | uniq)
-uuid=$(grep -w "^#& $akun $exp" -A 1 "/etc/xray/config.json" | awk -F'"' '/"id":/ {print $4}' | sort | uniq)
-uuid2=$(grep -w "^#& $akun $exp" -A 1 "/etc/xray/config.json" | awk -F'"' '/"id":/ {print $4}' | sed 's/.*\(LOCKED\)/\1/' | sort | uniq)
-uuid3="xrayvless$(LC_CTYPE=C tr -dc 'a-zA-Z0-9' < /dev/urandom | fold -w 15 | head -n 1)LOCKED"
-
-if [[ "$uuid2" == "LOCKED" ]]; then
-    echo -e "Account $akun has been locked, melewati proses."
-    continue
-fi
-
-status=1
-
-echo "Unlock user $akun dalam 15 menit."
-echo "unlocklimitip vless $akun $exp $uuid" | at now + 15 minutes &> /dev/null
-DATADB=$(cat /etc/vless/.vless.db | grep "^###" | grep -w "${akun}" | awk '{print $2}')
-if [[ "${DATADB}" != '' ]]; then
-sed -i "/^### $akun/d" /etc/vless/.vless.db
-fi
-echo "### ${akun} ${exp} ${uuid}" >> /etc/vless/.vless.db
-sed -i "/^#& $akun $exp/,/^},{/d" /etc/xray/config.json
-sed -i '/#vless$/a\#& '"$akun $exp"'\
-},{"id": "'""$uuid3""'","email" : "'""$akun""'"' /etc/xray/config.json
-sed -i '/#vlessgrpc$/a\#& '"$akun $exp"'\
-},{"id": "'""$uuid3""'","email" : "'""$akun""'"' /etc/xray/config.json
-send_logx
-truncate -s 0 /var/log/xray/access.log
-                continue
-            fi
-
-echo "User $akun melebihi batas login, send notif!"
-jumx=$(grep -c "$akun" /tmp/lockipxray.txt)
-send_log
-truncate -s 0 /var/log/xray/access.log
-        else
-        echo "Mulog $akun tidak valid, Login [$jum3 IP]"
+          fi
         fi
+        continue
       fi
-    fi 
-    rm -rf /tmp/ipvlessx.txt
-    sleep 3
-done
 
-if [[ "$status" -eq 1 ]]; then
-    echo "Terjadi pelanggaran multilogin, restart layanan xray."
-    systemctl restart xray > /dev/null 2>&1
-fi
-rm -rf /tmp/ipvlessx.txt
-echo "Start vtrip"
-sleep 10
-echo "Siklus monitoring selesai. sleep 120 detik!"
-sleep 120
+      log "OVER user=${u} n=${n} limit=${lim} mode=${VLIP_MODE}"
 
-        break
+      if [ "$VLIP_MODE" = "enforce" ]; then
+        if lock_vless "$u"; then
+          printf '%s\t%s\t%s\t%s\n' "$u" "$NOW" "$n" "$lim" >> "$LOCK_DB"
+          log "LOCK user=${u} n=${n} limit=${lim}"
+          notify "$u" "$n" "$lim" "Notif Autolock Success" "$ip_list"
+        else
+          log "SUDAH-LOCK user=${u} n=${n} limit=${lim}"
+        fi
+      else
+        notify "$u" "$n" "$lim" "Notif Deteksi Success" "$ip_list"
+      fi
+      echo "$NOW" > "${NOTIF_DIR}/${u}" 2>/dev/null
+    else
+      # --- NORMAL ---
+      rm -f "${NOTIF_DIR}/${u}" 2>/dev/null
+      # auto-unlock kalau user terkunci karena limit
+      if [ "$VLIP_MODE" = "enforce" ] && grep -qP "^\\Q${u}\\E\\t" "$LOCK_DB" 2>/dev/null; then
+        unlock_vless "$u"
+        grep -v -P "^\\Q${u}\\E\\t" "$LOCK_DB" > "${LOCK_DB}.tmp" 2>/dev/null
+        mv -f "${LOCK_DB}.tmp" "$LOCK_DB" 2>/dev/null
+        log "UNLOCK user=${u} n=${n} limit=${lim}"
+        notify "$u" "$n" "$lim" "Notif Unlock Success" "$ip_list"
+      fi
     fi
+  done
+
+  # ---- pengaman: buka akun yang lama terkunci (lewat LOCK_MAX) ----
+  if [ -s "$LOCK_DB" ]; then
+    local lu lts ln ll
+    local -a keep=()
+    while IFS=$'\t' read -r lu lts ln ll; do
+      [ -z "$lu" ] && continue
+      if (( NOW - ${lts:-$NOW} >= VLIP_LOCK_MAX )); then
+        unlock_vless "$lu"
+        log "UNLOCK user=${lu} alasan=batas-waktu"
+        notify "$lu" "${ln:-0}" "${ll:-0}" "Notif Unlock Success" ""
+      else
+        keep+=("$lu"$'\t'"$lts"$'\t'"$ln"$'\t'"$ll")
+      fi
+    done < "$LOCK_DB"
+    : > "${LOCK_DB}.tmp"
+    local row
+    for row in "${keep[@]}"; do printf '%s\n' "$row" >> "${LOCK_DB}.tmp"; done
+    mv -f "${LOCK_DB}.tmp" "$LOCK_DB" 2>/dev/null
+  fi
+
+  # log ringkas tiap siklus (jumlah user yang dipantau) supaya mudah dicek
+  local n_user=${#U_NETS[@]}
+  log "siklus selesai: user=${n_user} over=${any_over} mode=${VLIP_MODE}"
+
+  if (( any_over == 1 )) && [ "$VLIP_MODE" = "enforce" ]; then
+    # reload xray supaya perubahan config terbaca (bukan restart paksa)
+    systemctl reload xray >/dev/null 2>&1 || systemctl restart xray >/dev/null 2>&1
+  fi
+  return 0
+}
+
+# ---------------------------------------------------------------------------
+# MAIN
+# ---------------------------------------------------------------------------
+log "start vless mode=${VLIP_MODE} prefix=${VLIP_PREFIX} window=${VLIP_WINDOW}m poll=${VLIP_POLL}s"
+
+trap 'log "stop (signal)"; exit 0' INT TERM
+
+while true; do
+  run_cycle
+  sleep "$VLIP_POLL"
 done

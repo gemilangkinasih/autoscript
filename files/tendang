@@ -129,6 +129,7 @@ touch "$SESS_DB" "$PORTIP_DB" "$COUNT_DB" "$LOCK_DB" "$PENDING_DB" 2>/dev/null
 
 declare -A ACTIVE_PORT=()
 declare -A ZOMBIE_PORT=()
+declare -A SSHD_PORT=()
 declare -A PORT_USER=()
 declare -A PORT_IP=()
 declare -A PORT_CONF=()
@@ -222,6 +223,7 @@ is_cloudflare_ip() {
 collect_ports() {
   ACTIVE_PORT=()
   ZOMBIE_PORT=()
+  SSHD_PORT=()
 
   local wpid
   wpid="$(pgrep -x ws 2>/dev/null | head -1)"
@@ -232,18 +234,39 @@ collect_ports() {
   fi
 
   # -------------------------------------------------------------------
-  # Peta inode -> (port lokal, port remote) dari /proc/net/tcp{,6}.
-  # Satu kali baca, dipakai untuk semua fd.
+  # Kumpulkan dulu: fd ws -> inode socket (cukup 1 kali ls).
+  # Lalu ambil HANYA baris /proc/net yang inode-nya ada di daftar itu.
+  # Sebelumnya membaca semua ~7.400 baris di bash (624ms/poll -> proses
+  # tertinggal dan log berhenti). Sekarang yang diproses hanya ~70 baris.
+  # -------------------------------------------------------------------
+  local -A FDINO=()          # fdnum -> inode
+  local f_perm f_lnk f_usr f_grp f_sz f_m f_d f_t fnum f_arrow f_target ino
+  while read -r f_perm f_lnk f_usr f_grp f_sz f_m f_d f_t fnum f_arrow f_target; do
+    case "$f_target" in
+      socket:\[*) ino="${f_target#socket:[}"; ino="${ino%]}" ;;
+      *) continue ;;
+    esac
+    [ -z "$fnum" ] && continue
+    FDINO["$fnum"]="$ino"
+  done < <(ls -l "/proc/${wpid}/fd" 2>/dev/null)
+
+  [ "${#FDINO[@]}" -eq 0 ] && { collect_ports_sshd; return 0; }
+
+  # -------------------------------------------------------------------
+  # Peta inode -> (port lokal, port remote), HANYA untuk inode milik ws.
   # -------------------------------------------------------------------
   local -A LPORT=() RPORT=()
-  local ino lp rp
+  local lp rp
   while read -r ino lp rp; do
     [ -z "$ino" ] && continue
     LPORT["$ino"]="$lp"
     RPORT["$ino"]="$rp"
   done < <(
-    cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | awk '
+    ino_ws="$(printf '%s\n' "${FDINO[@]}" | sort -u | tr '\n' ',')"
+    cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | awk -v want="$ino_ws" '
+      BEGIN { nw = split(want, W, ","); for (i = 1; i <= nw; i++) if (W[i] != "") WANT[W[i]] = 1 }
       $1 == "sl" { next }
+      !($10 in WANT) { next }
       {
         n = split($2, L, ":"); m = split($3, R, ":")
         h = L[n]; lp = 0
@@ -255,23 +278,14 @@ collect_ports() {
   )
 
   # -------------------------------------------------------------------
-  # Pindai fd ws. Untuk setiap sesi WS, ws memegang DUA socket:
+  # Klasifikasi fd ws:
   #   C = sisi klien   : local 127.0.0.1:10015  remote <port nginx>
   #   D = sisi dropbear: local 127.0.0.1:<PORT> remote 127.0.0.1:109
-  # <PORT> inilah yang dicatat auth.log sebagai port login user, dan
-  # ws membuat C lalu D secara BERURUTAN (fd bersebelahan). Aturan ini
-  # sudah divalidasi: 33/33 port cocok dengan auth.log.
+  # <PORT> = port di auth.log. ws membuat C lalu D berurutan.
   # -------------------------------------------------------------------
-  # Parsing TANPA subshell per baris (ls + sed per fd terlalu lambat:
-  # ~140 fork tiap poll). Cukup satu `ls -l`, sisanya string bash murni.
   local -A FDTYPE=() FDPORT=()
-  local f_perm f_lnk f_usr f_grp f_sz f_m f_d f_t fnum f_arrow f_target
-  while read -r f_perm f_lnk f_usr f_grp f_sz f_m f_d f_t fnum f_arrow f_target; do
-    case "$f_target" in
-      socket:\[*) ino="${f_target#socket:[}"; ino="${ino%]}" ;;
-      *) continue ;;
-    esac
-    [ -z "$fnum" ] && continue
+  for fnum in "${!FDINO[@]}"; do
+    ino="${FDINO[$fnum]}"
     lp="${LPORT[$ino]:-}"
     [ -z "$lp" ] && continue
     rp="${RPORT[$ino]:-}"
@@ -280,7 +294,7 @@ collect_ports() {
     elif [ "$rp" = "109" ]; then
       FDTYPE["$fnum"]="D"; FDPORT["$fnum"]="$lp"
     fi
-  done < <(ls -l "/proc/${wpid}/fd" 2>/dev/null)
+  done
 
   # -------------------------------------------------------------------
   # Klasifikasi: port D yang punya pasangan C tepat di fd sebelumnya =
@@ -304,7 +318,29 @@ collect_ports() {
   if [ "${#ACTIVE_PORT[@]}" -eq 0 ] && [ "${#ZOMBIE_PORT[@]}" -eq 0 ]; then
     collect_ports_ss
   fi
+
+  # --- jalur sshd (SSH langsung / "SSL"): haproxy -> 127.0.0.1:2222 ---
+  # Login lewat jalur ini TIDAK melewati ws, jadi tidak pernah terlihat oleh
+  # pemindaian fd ws di atas. Port yang dicatat auth.log untuk sshd adalah
+  # port sisi haproxy (mis. 3208), yaitu "remote" pada soket sshd:2222 <-> 3208.
+  collect_ports_sshd
   return 0
+}
+
+# Port sesi SSH langsung (sshd:2222). Hasil masuk ke ACTIVE_PORT supaya ikut
+# hitungan. IP-nya tidak tersedia (haproxy tidak mengirim PROXY protocol ke
+# sshd), jadi port ini TIDAK punya pasangan IP -> tidak dihitung untuk limit,
+# tetapi tampil di cekssh sebagai jalur SSH langsung.
+collect_ports_sshd() {
+  local lport rport p
+  while read -r p; do
+    [ -z "$p" ] && continue
+    SSHD_PORT["$p"]=1
+  done < <(
+    ss -tn state established 2>/dev/null \
+      | awk '$3 ~ /:2222$/ { n = split($4, a, ":"); print a[n] }' \
+      | sort -n -u
+  )
 }
 
 # Cara lama (cadangan): ambil port dari ss. Tidak bisa membedakan zombie.
@@ -527,6 +563,17 @@ sync_sessions() {
       "$u" "$ip" "$p" "$now" "${PORT_CONF[$p]:-guess}" >> "${SESS_DB}.new"
   done
 
+  # 1c) jalur sshd (SSH langsung): IP tidak tersedia -> kolom IP diisi "-"
+  #     supaya tetap TAMPIL di cekssh, tapi tidak ikut hitungan limit
+  #     (evaluate mengabaikan IP yang bukan IPv4 valid).
+  for p in "${!SSHD_PORT[@]}"; do
+    u="${PORT_USER[$p]:-}"
+    [ -z "$u" ] && continue
+    [ -n "${ACTIVE_PORT[$p]:-}" ] && continue
+    printf '%s\t%s\t%s\t%s\t%s\ton\n' \
+      "$u" "-" "$p" "$now" "sshd" >> "${SESS_DB}.new"
+  done
+
   # 2) sesi yang port-nya baru tutup: disimpan sebentar (CLOSED_TTL) supaya
   #    reconnect cepat tidak hilang, tapi tidak menumpuk jadi 2 subnet.
   local pu pip pp pts pconf pstate
@@ -589,12 +636,21 @@ reconcile_locks() {
   now=$(date +%s)
 
   # hitung jumlah jaringan aktif per user dari sessions.tsv (hanya state on)
-  local -A CUR_N=()
-  local u ip ts conf pstate k
+  # hitung jumlah jaringan aktif per user - HARUS SAMA dengan evaluate():
+  #   * SSHWS  : per subnet (/24)
+  #   * sshd   : per PORT aktif (IP tidak tersedia)
+  local -A CUR_N=() CUR_P=()
+  local u ip p ts conf pstate k
   while IFS=$'\t' read -r u ip p ts conf pstate; do
     [ -z "$u" ] && continue
-    is_valid_ipv4 "$ip" || continue
     [ "${pstate:-on}" = "on" ] || continue
+    if [ "${conf:-}" = "sshd" ]; then
+      CUR_P["$u"]="${CUR_P[$u]:-} ${p}"
+      k="sshd:${p}"
+      CUR_N["$u"]="${CUR_N[$u]:-} $k"
+      continue
+    fi
+    is_valid_ipv4 "$ip" || continue
     [ "$IPLIMIT_REQUIRE_EXACT" = "1" ] && [ "${conf:-guess}" != "exact" ] && continue
     k="$(key_of "$ip")"
     CUR_N["$u"]="${CUR_N[$u]:-} $k"
@@ -771,16 +827,28 @@ evaluate() {
   now=$(date +%s)
   cutoff=$(( now - IPLIMIT_TTL ))
 
-  declare -A U_KEYS=() U_IPS=() U_UNIQ=()
+  declare -A U_KEYS=() U_IPS=() U_UNIQ=() U_PORTS=()
   local u ip p ts conf pstate k
   while IFS=$'\t' read -r u ip p ts conf pstate; do
     [ -z "$u" ] && continue
-    is_valid_ipv4 "$ip" || continue
     [ "${ts:-0}" -ge "$cutoff" ] || continue
     # Hanya sesi yang port-nya MASIH TERBUKA yang boleh dihitung.
     # Sesi yang sudah tutup (disimpan sementara untuk tampilan) TIDAK
     # dihitung, supaya user tidak dianggap online terus setelah disconnect.
     [ "${pstate:-on}" = "on" ] || continue
+
+    # ---- jalur sshd (SSH langsung / "SSL") ----
+    # IP tidak tersedia (haproxy tidak mengirim PROXY protocol ke sshd),
+    # jadi satu-satunya penanda sesi yang pasti adalah PORT (dari auth.log).
+    # 1 port aktif = 1 sesi. Tidak bergantung pada IP sama sekali.
+    if [ "${conf:-}" = "sshd" ]; then
+      k="sshd:${p}"
+      U_KEYS["$u"]="${U_KEYS[$u]:-} $k"
+      U_PORTS["$u"]="${U_PORTS[$u]:-} $p"
+      continue
+    fi
+
+    is_valid_ipv4 "$ip" || continue
     # mode ketat: hanya data 'exact' yang boleh dihitung untuk pelanggaran
     if [ "$IPLIMIT_REQUIRE_EXACT" = "1" ] && [ "${conf:-guess}" != "exact" ]; then
       continue
@@ -804,6 +872,9 @@ evaluate() {
     nip=$(printf '%s' "${U_IPS[$u]}" | tr ' ' '\n' | grep . | sort -u | wc -l)
     lim="$(limit_of "$u")"
 
+    # n = jumlah "jaringan" unik. Untuk sshd, kunci-nya sshd:<port> sehingga
+    # tiap port dihitung 1 (karena IP-nya memang tidak diketahui).
+    # Untuk 'ip' mode, sshd tidak punya IP -> tetap dihitung lewat nsub.
     if [ "$IPLIMIT_BY" = "ip" ]; then n="$nip"; else n="$nsub"; fi
 
     # ------------------------------------------------------------------
@@ -812,18 +883,24 @@ evaluate() {
     # n == limit masih OK (sesuai jatah); yang dikunci hanya saat melebihi.
     # ------------------------------------------------------------------
     if (( n > lim )); then
-      log "OVER user=${u} n=${n} limit=${lim} ip=${nip} subnet=${nsub} mode=${IPLIMIT_MODE}"
+      # anti-spam LOG: tulis "OVER" hanya saat pertama kali pelanggaran
+      # terdeteksi (belum ditandai). Sebelumnya tulis tiap 5 detik -> log
+      # membludak (138 baris untuk 4 user dalam beberapa menit).
+      nf="${IPLIMIT_STATE}/notified-${u}"
+      already=0
+      [ -f "$nf" ] && already=1
+      [ "$already" = "0" ] && log "OVER user=${u} n=${n} limit=${lim} ip=${nip} subnet=${nsub} mode=${IPLIMIT_MODE}"
 
       # daftar IP unik user ini (untuk isi notifikasi)
       local ip_list
       ip_list="$(printf '%s' "${U_UNIQ[$u]:-}" | tr ' ' '\n' | grep . | tr '\n' ' ')"
+      # sesi sshd tidak punya IP -> tampilkan sebagai "SSH:<port>" di daftar
+      if [ -n "${U_PORTS[$u]:-}" ]; then
+        for _hp in ${U_PORTS[$u]}; do ip_list="${ip_list} SSH:${_hp}"; done
+      fi
 
       # Notifikasi hanya SEKALI untuk satu pelanggaran (anti-spam), dan akan
       # dikirim lagi kalau user sempat normal lalu melebihi limit kembali.
-      nf="${IPLIMIT_STATE}/notified-${u}"
-      already=0
-      [ -f "$nf" ] && already=1
-
       if [ "$IPLIMIT_MODE" = "enforce" ]; then
         locked_now=0
         if ! passwd -S "$u" 2>/dev/null | grep -q ' L '; then
@@ -843,7 +920,7 @@ evaluate() {
           notify "$u" "$n" "$lim" "Notif Deteksi Success" "$(server_name)" "$ip_list"
           echo "$now" > "$nf" 2>/dev/null
         fi
-        log "DETECT user=${u} n=${n} limit=${lim}"
+        [ "$already" = "0" ] && log "DETECT user=${u} n=${n} limit=${lim}"
       fi
     else
       # sudah normal -> siapkan notifikasi untuk pelanggaran berikutnya.

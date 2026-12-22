@@ -1,0 +1,49 @@
+#!/bin/bash
+# ████████╗░█████╗░██╗░░██╗░█████╗░██╗░░░██╗██████╗░███╗░░██╗
+# ╚══██╔══╝██╔══██╗██║░██╔╝██╔══██╗██║░░░██║██╔══██╗████╗░██║
+# ░░░██║░░░██║░░██║█████═╝░██║░░██║╚██╗░██╔╝██████╔╝██╔██╗██║
+# ░░░██║░░░██║░░██║██╔═██╗░██║░░██║░╚████╔╝░██╔═══╝░██║╚████║
+# ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
+# ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
+
+# --- tema SC (kotak bergradasi) ---
+if [ -r /etc/sc-1forcr/tema.sh ]; then
+  . /etc/sc-1forcr/tema.sh
+fi
+
+RED="\033[31m"
+YELLOW="\033[33m"
+NC='\e[0m'
+YELL='\033[0;33m'
+BRED='\033[1;31m'
+GREEN='\033[0;32m'
+ORANGE='\033[33m'
+BGWHITE='\e[0;100;37m'
+
+clear
+echo -e ""
+if type sc_banner >/dev/null 2>&1; then sc_banner "MENU"; fi
+if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo "Pergi ke @BotFather dan type /newbot untuk membuat bot baru"
+echo "Pergi ke @MissRose_bot dan type /id untuk mendapatkan ID telegram"
+if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+read -p "Input bot Token : " bottoken
+read -p "Input admin ID  : " admin
+if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+clear
+
+if [[ ${c} != "0" ]]; then
+  echo "${d}" >/etc/bot/${bottoken}
+fi
+DATADB=$(cat /etc/bot/.bot.db | grep "^#bot#" | grep -w "${bottoken}" | awk '{print $2}')
+if [[ "${DATADB}" != '' ]]; then
+  sed -i "/\b${user}\b/d" /etc/bot/.bot.db
+fi
+echo "#bot# ${bottoken} ${admin}" >>/etc/bot/.bot.db
+
+if type sc_banner >/dev/null 2>&1; then sc_banner "SET UP BOT TELEGRAM NOTIF SUCCESS"; fi
+echo "Input Bot Token : $bottoken"
+echo "Input admin ID  : $admin"
+if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+read -n 1 -s -r -p "Press [ Enter ] to back menu"
+menu

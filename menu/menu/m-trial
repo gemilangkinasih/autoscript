@@ -1,0 +1,79 @@
+#!/bin/bash
+# ████████╗░█████╗░██╗░░██╗░█████╗░██╗░░░██╗██████╗░███╗░░██╗
+# ╚══██╔══╝██╔══██╗██║░██╔╝██╔══██╗██║░░░██║██╔══██╗████╗░██║
+# ░░░██║░░░██║░░██║█████═╝░██║░░██║╚██╗░██╔╝██████╔╝██╔██╗██║
+# ░░░██║░░░██║░░██║██╔═██╗░██║░░██║░╚████╔╝░██╔═══╝░██║╚████║
+# ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
+# ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
+
+# --- tema SC (kotak bergradasi) ---
+if [ -r /etc/sc-1forcr/tema.sh ]; then
+  . /etc/sc-1forcr/tema.sh
+fi
+
+BICyan='\033[1;96m'       # Cyan
+BIWhite='\033[1;97m'      # White
+UWhite='\033[4;37m'       # White
+BIYellow='\033[1;93m'     # Yellow
+BGWHITE='\E[40;1;37m'     # Bgwhite
+
+RED="\033[31m"
+NC='\e[0m'
+GREEN='\033[0;32m'
+ORANGE='\033[0;33m'
+YELL='\033[0;33m'
+
+ipsaya=$(curl -sS ipv4.icanhazip.com)
+data_server=$(curl -v --insecure --silent https://google.com/ 2>&1 | grep Date | sed -e 's/< Date: //')
+date_list=$(date +"%Y-%m-%d" -d "$data_server")
+data_ip="https://raw.githubusercontent.com/gemilangkinasih/autoscript/main/register"
+checking_sc() {
+  useexp=$(wget -qO- $data_ip | grep $ipsaya | awk '{print $3}')
+  if [[ $date_list < $useexp ]]; then
+    echo -ne
+  else
+    clear
+    echo -e "${BIYellow}────────────────────────────────────────────${NC}"
+    echo -e "${BGWHITE}          404 NOT FOUND AUTOSCRIPT          ${NC}"
+    echo -e "${BIYellow}────────────────────────────────────────────${NC}"
+    echo -e ""
+    echo -e "${BIYellow}           ${RED}! PERMISSION DENIED !${NC}"
+    echo -e "${BIYellow}  Your VPS${NC} $ipsaya ${BIYellow}has been banned${NC}"
+    echo -e "${BIYellow}     Buy access permissions for scripts${NC}"
+    echo -e "${BIYellow}       Wa admin : wa.me/+6285196156105${NC}"
+    echo -e "${BIYellow}     Tele admin : t.me/gemilangkinasih${NC}"
+    echo -e "${BIYellow}────────────────────────────────────────────${NC}"
+    exit 0
+  fi
+}
+checking_sc
+clear
+if type sc_banner >/dev/null 2>&1; then sc_banner "MENU TRIAL ACCOUNT"; fi
+echo -e ""
+if type sc_menu_open >/dev/null 2>&1; then sc_menu_open; fi
+if type sc_line >/dev/null 2>&1; then sc_line 01 "TRIAL SSHWS"; else echo "  [01] TRIAL SSHWS"; fi
+if type sc_line >/dev/null 2>&1; then sc_line 02 "TRIAL VMESS"; else echo "  [02] TRIAL VMESS"; fi
+if type sc_line >/dev/null 2>&1; then sc_line 03 "TRIAL VLESS"; else echo "  [03] TRIAL VLESS"; fi
+if type sc_line >/dev/null 2>&1; then sc_line 04 "TRIAL TROJAN"; else echo "  [04] TRIAL TROJAN"; fi
+if type sc_menu_close >/dev/null 2>&1; then sc_menu_close; fi
+echo -e "${BIYellow}     Press x or [ Ctrl+C ] • To-${BIWhite}Exit${NC}"
+echo -e ""
+read -p " Select From Options ➤ " menu
+
+case $menu in
+1 | 01) clear ; checking_sc ;
+    trialssh
+    ;;
+2 | 02) clear ; checking_sc ;
+    trialvmess
+    ;;
+3 | 03) clear ; checking_sc ;
+    trialvless
+    ;;
+4 | 04) clear ; checking_sc ;
+    trialtrojan
+    ;;
+0) clear ; menu ; exit ;;
+x) exit ;;
+*) echo " Pilihan anda tidak tersedia! " ; sleep 1 ; m-trial ;;
+esac

@@ -1,0 +1,104 @@
+#!/bin/bash
+# ████████╗░█████╗░██╗░░██╗░█████╗░██╗░░░██╗██████╗░███╗░░██╗
+# ╚══██╔══╝██╔══██╗██║░██╔╝██╔══██╗██║░░░██║██╔══██╗████╗░██║
+# ░░░██║░░░██║░░██║█████═╝░██║░░██║╚██╗░██╔╝██████╔╝██╔██╗██║
+# ░░░██║░░░██║░░██║██╔═██╗░██║░░██║░╚████╔╝░██╔═══╝░██║╚████║
+# ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
+# ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
+
+# --- tema SC (kotak bergradasi) ---
+if [ -r /etc/sc-1forcr/tema.sh ]; then
+  . /etc/sc-1forcr/tema.sh
+fi
+
+BICyan='\033[1;96m'       # Cyan
+BIWhite='\033[1;97m'      # White
+UWhite='\033[4;37m'       # White
+BIYellow='\033[1;93m'     # Yellow
+BGWHITE='\E[40;1;37m'     # Bgwhite
+
+RED="\033[31m"
+NC='\e[0m'
+GREEN='\033[0;32m'
+ORANGE='\033[0;33m'
+YELL='\033[0;33m'
+
+ipsaya=$(curl -sS ipv4.icanhazip.com)
+data_server=$(curl -v --insecure --silent https://google.com/ 2>&1 | grep Date | sed -e 's/< Date: //')
+date_list=$(date +"%Y-%m-%d" -d "$data_server")
+data_ip="https://raw.githubusercontent.com/gemilangkinasih/autoscript/main/register"
+checking_sc() {
+  useexp=$(wget -qO- $data_ip | grep $ipsaya | awk '{print $3}')
+  if [[ $date_list < $useexp ]]; then
+    echo -ne
+  else
+    clear
+    echo -e "${BIYellow}────────────────────────────────────────────${NC}"
+    echo -e "${BGWHITE}          404 NOT FOUND AUTOSCRIPT          ${NC}"
+    echo -e "${BIYellow}────────────────────────────────────────────${NC}"
+    echo -e ""
+    echo -e "${BIYellow}           ${RED}! PERMISSION DENIED !${NC}"
+    echo -e "${BIYellow}  Your VPS${NC} $ipsaya ${BIYellow}has been banned${NC}"
+    echo -e "${BIYellow}     Buy access permissions for scripts${NC}"
+    echo -e "${BIYellow}       Wa admin : wa.me/+6285196156105${NC}"
+    echo -e "${BIYellow}     Tele admin : t.me/gemilangkinasih${NC}"
+    echo -e "${BIYellow}────────────────────────────────────────────${NC}"
+    exit 0
+  fi
+}
+checking_sc
+
+clear
+if type sc_banner >/dev/null 2>&1; then sc_banner "MENU SSH & OPENVPN"; fi
+echo -e ""
+if type sc_menu_open >/dev/null 2>&1; then sc_menu_open; fi
+if type sc_line >/dev/null 2>&1; then sc_line 01 "CREATE"; else echo "  [01] CREATE"; fi
+if type sc_line >/dev/null 2>&1; then sc_line 02 "TRIAL"; else echo "  [02] TRIAL"; fi
+if type sc_line >/dev/null 2>&1; then sc_line 03 "RENEW"; else echo "  [03] RENEW"; fi
+if type sc_line >/dev/null 2>&1; then sc_line 04 "LIST MEMBER"; else echo "  [04] LIST MEMBER"; fi
+if type sc_line >/dev/null 2>&1; then sc_line 05 "LOCK"; else echo "  [05] LOCK"; fi
+if type sc_line >/dev/null 2>&1; then sc_line 06 "UNLOCK"; else echo "  [06] UNLOCK"; fi
+if type sc_line >/dev/null 2>&1; then sc_line 07 "CHECK LOGIN"; else echo "  [07] CHECK LOGIN"; fi
+if type sc_line >/dev/null 2>&1; then sc_line 08 "CHECK MULTOLOGIN"; else echo "  [08] CHECK MULTOLOGIN"; fi
+if type sc_line >/dev/null 2>&1; then sc_line 09 "LOG CREATE"; else echo "  [09] LOG CREATE"; fi
+if type sc_line >/dev/null 2>&1; then sc_line 10 "DELETE"; else echo "  [10] DELETE"; fi
+if type sc_menu_close >/dev/null 2>&1; then sc_menu_close; fi
+echo -e "${BIYellow}     Press x or [ Ctrl+C ] • To-${BIWhite}Exit${NC}"
+echo -e ""
+read -p " Select From Options ➤ " menu
+
+case $menu in
+1 | 01)
+    addssh
+    ;;
+2 | 02)
+    trialssh
+    ;;
+3 | 03)
+    renewssh
+    ;;
+4 | 04)
+    memberssh
+    ;;
+5 | 05)
+    lockssh
+    ;;
+6 | 06)
+    unlockssh
+    ;;
+7 | 07)
+    cekssh
+    ;;
+8 | 08)
+    mulogssh
+    ;;
+9 | 09)
+    logcreatessh
+    ;;
+10) 
+    delssh
+   ;;
+0) clear ; menu ; exit ;;
+x) exit ;;
+*) echo " Pilihan anda tidak tersedia! " ; sleep 1 ; m-sshws ;;
+esac

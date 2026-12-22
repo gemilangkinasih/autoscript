@@ -22,6 +22,11 @@
 # ============================================================================
 
 # ==================== MESIN WARNA (tema SC / welcome) =======================
+# --- tema SC (kotak bergradasi) ---
+if [ -r /etc/sc-1forcr/tema.sh ]; then
+  . /etc/sc-1forcr/tema.sh
+fi
+
 MENU_COLOR_FILE="/etc/sc-1forcr/menu-color"
 UI_MODE=""
 UI_NC=""; UI_BOLD=""
@@ -172,17 +177,18 @@ ui_pad() {
 # ==================== LEBAR KOLOM TABEL =====================================
 # Dihitung agar total pas dengan lebar isi kotak (W - 2), sehingga garis
 # kanan kotak selalu lurus dan tidak ada baris yang meluber.
-C_USER=15
+C_USER=14
 C_IP=16
-C_NET=11
+C_NET=16
 C_MAX=6
 C_STAT=6
 C_AGE=7
-# 15+16+11+6+6+7 = 61, + 5 spasi pemisah = 66 = W-2 (dengan W=68)
+# 14+16+16+6+6+7 = 65, + 5 spasi pemisah = 70 = W-2 (dengan W=72)
+# NETWORK 16 char supaya "140.213.255/24" muat.
 # Semua kolom memakai lebar ini, jadi garis kanan kotak selalu lurus.
 
 # ==================== GEOMETRI ==============================================
-W=68           # lebar isi kotak (tanpa 2 sudut)
+W=72           # lebar isi kotak (tanpa 2 sudut)
 
 g_top() {
   local ind="$1" inner="$2" i out
@@ -329,6 +335,8 @@ NOW=$(date +%s)
 declare -A U_NET=() U_IP=() U_AGE=() U_PORT=() U_NIP=() U_EXACT=() U_UNVER=()
 declare -A U_ALLIP=() U_ALLNET=() U_ALLAGE=() U_ALLPORT=() U_ALLCONF=()
 declare -A U_ON=() U_ALLSTATE=()   # jumlah sesi yang port-nya masih terbuka
+declare -A SSHD_ONLY=()            # jumlah sesi SSH langsung (tanpa IP)
+declare -A SSHD_PORTS=()           # daftar port sshd per user
 TOTAL=0; BADIP=0; OVER_USERS=""; GUESS_ONLY=0
 
 if [[ -s "${SESS}" ]]; then
@@ -348,6 +356,16 @@ if [[ -s "${SESS}" ]]; then
   while IFS=$'\t' read -r u ip port ts conf pstate; do
     [[ -z "${u}" ]] && continue
     [[ -z "${pstate}" ]] && pstate="on"      # data lama: anggap aktif
+    # baris jalur sshd sengaja ber-IP "-" (IP tidak tersedia) -> tampilkan
+    # dengan penanda, jangan dihitung sebagai data rusak.
+    if [[ "${ip}" == "-" ]]; then
+      SSHD_ONLY["${u}"]=$(( ${SSHD_ONLY[${u}]:-0} + 1 ))
+      if [[ "${pstate}" == "on" ]]; then
+        SSHD_PORTS["${u}"]="${SSHD_PORTS[${u}]:-} ${port}"
+        U_ON["${u}"]=$(( ${U_ON[${u}]:-0} + 1 ))
+      fi
+      continue
+    fi
     if ! is_valid_ipv4 "${ip}"; then BADIP=$((BADIP + 1)); continue; fi
     age=$(( NOW - ${ts:-0} )); (( age < 0 )) && age=0
     [[ "${conf:-guess}" != "exact" ]] && GUESS_ONLY=$((GUESS_ONLY + 1))
@@ -377,7 +395,9 @@ fi
 # Hanya sesi dengan state "on" yang dihitung, supaya user yang sudah
 # disconnect tidak terus dianggap online / melebihi limit.
 declare -A U_N=() U_LIM=() U_ST=() U_NETON=()
-for u in "${!U_IP[@]}"; do
+# daftar user: gabungan yang punya IP DAN yang hanya lewat sshd
+ALL_U=$(printf '%s\n' "${!U_IP[@]}" "${!SSHD_ONLY[@]}" | grep . | sort -u)
+for u in $ALL_U; do
   U_NETON["${u}"]=""
   IFS='|' read -r -a _nis <<< "${U_ALLNET[${u}]:-}"
   IFS='|' read -r -a _sts <<< "${U_ALLSTATE[${u}]:-}"
@@ -386,8 +406,13 @@ for u in "${!U_IP[@]}"; do
     [[ "${_sts[k]:-on}" == "on" ]] || continue
     U_NETON["${u}"]+=" ${_nis[k]}"
   done
+  # sesi sshd (tanpa IP) dihitung per PORT aktif - sama seperti tendang
+  for _hp in ${SSHD_PORTS[${u}]:-}; do
+    U_NETON["${u}"]+=" sshd:${_hp}"
+  done
   if [[ "${BY}" == "ip" ]]; then
-    n=$(printf '%s' "${U_NETON[${u}]}" | tr ' ' '\n' | grep -c .)
+    # mode ip: hanya IP yang dihitung (sshd tidak punya IP)
+    n=$(printf '%s' "${U_NETON[${u}]}" | tr ' ' '\n' | grep -v '^sshd:' | grep -c .)
   else
     n=$(printf '%s' "${U_NETON[${u}]}" | tr ' ' '\n' | grep . | sort -u | wc -l)
   fi
@@ -398,8 +423,8 @@ done
 
 # ---------- MODE MESIN (mulogssh) ----------
 if (( CEK_PLAIN == 1 )); then
-  for u in $(printf '%s\n' "${!U_IP[@]}" | grep . | sort); do
-    printf '%s\t%s\t%s\n' "${u}" "${U_N[${u}]}" "${U_LIM[${u}]}"
+  for u in $(printf '%s\n' "${!U_IP[@]}" "${!SSHD_ONLY[@]}" | grep . | sort -u); do
+    printf '%s\t%s\t%s\n' "${u}" "${U_N[${u}]:-0}" "${U_LIM[${u}]:-0}"
   done
   exit 0
 fi
@@ -408,7 +433,9 @@ fi
 ui_init
 clear
 
-ORDER=$(for u in "${!U_IP[@]}"; do echo "${U_N[${u}]} ${u}"; done | sort -nr | awk '{print $2}')
+ORDER=$(for u in $(printf '%s\n' "${!U_IP[@]}" "${!SSHD_ONLY[@]}" | grep . | sort -u); do
+          echo "${U_N[${u}]:-0} ${u}"
+        done | sort -nr | awk '{print $2}')
 
 # ---------- KOTAK 1: banner ----------
 row_ink 0 5; b1="${UI_TXT}"
@@ -441,7 +468,9 @@ if (( ${#U_IP[@]} == 0 )); then
   g_box 0 "$W" " ${UI_MUTED}Belum ada sesi terpetakan.${UI_NC}"
   g_box 0 "$W" " ${UI_MUTED}Pastikan tendang (vsip) berjalan, lalu minta user login ulang.${UI_NC}"
 else
-  idx=0; total_rows=${#U_IP[@]}
+  idx=0
+  # total baris: user yang punya IP + user yang hanya lewat sshd
+  total_rows=$(( ${#U_IP[@]} + ${#SSHD_ONLY[@]} ))
   for u in $ORDER; do
     row_ink "${idx}" "${total_rows}"; txtrow="${UI_TXT}"
     st="${U_ST[${u}]}"
@@ -476,6 +505,34 @@ else
     maxcell=$(printf "%-${C_MAX}s" "${mx:0:C_MAX}")
     pad=$(( C_STAT - ${#st} )); (( pad < 0 )) && pad=0
     stcell="${stcol}$(printf '%*s' "${pad}" '')"
+
+    if [[ -z "${U_IP[${u}]:-}" ]]; then
+      # user hanya lewat sshd (SSH langsung): tidak ada IP, yang ada PORT.
+      # Tampilkan semua port sebagai sub-baris (sama seperti IP tambahan),
+      # supaya nomor port-nya bisa dicek di auth.log.
+      _sports=()
+      _sp=""
+      for _sp in ${SSHD_PORTS[${u}]:-}; do _sports+=("$_sp"); done
+      ucell=$(printf "%-${C_USER}s" "${u:0:C_USER}")
+      mx="${U_N[${u}]}/${U_LIM[${u}]}"
+      maxcell=$(printf "%-${C_MAX}s" "${mx:0:C_MAX}")
+      pad=$(( C_STAT - ${#st} )); (( pad < 0 )) && pad=0
+      stcell="${stcol}$(printf '%*s' "${pad}" '')"
+      first_p="${_sports[0]:--}"
+      pcell=$(printf "%-${C_IP}s" "${first_p:0:C_IP}")
+      g_box 0 "$W" "${txtrow}${ucell} ${UI_VAL}${pcell}${UI_NC} ${UI_MUTED}$(printf "%-${C_NET}s" "-")${UI_NC} ${UI_VAL}${maxcell}${UI_NC} ${stcell} ${UI_MUTED}$(printf "%-${C_AGE}s" "-")${UI_NC}"
+
+      # sub-baris: port ke-2, ke-3, ... (sejajar kolom port)
+      if (( ${#_sports[@]} > 1 )); then
+        _pfx=$(printf "%$(( C_USER - 1 ))s" ""; printf '└ ')
+        for ((k=1; k<${#_sports[@]}; k++)); do
+          _sp="${_sports[k]}"
+          g_box 0 "$W" "${UI_MUTED}${_pfx}${UI_VAL}$(printf "%-${C_IP}s" "${_sp:0:C_IP}")${UI_NC} ${UI_ACC2}$(printf "%-${C_NET}s" "")${UI_NC} $(printf "%-${C_MAX}s" "") ${UI_OK}on${UI_NC}$(printf '%*s' $(( C_STAT - 2 )) '') ${UI_MUTED}$(printf "%-${C_AGE}s" "")${UI_NC}"
+        done
+      fi
+      idx=$((idx + 1))
+      continue
+    fi
 
     # IP pertama ditampilkan di baris utama
     first_ip="${ip_list%%|*}"
@@ -518,12 +575,9 @@ else
     idx=$((idx + 1))
   done
 fi
-g_bot 0 "$W"
-
-printf '\n'
 
 # ---------- KOTAK 3: ringkasan ----------
-UNIQ=${#U_IP[@]}
+UNIQ=$(printf '%s\n' "${!U_IP[@]}" "${!SSHD_ONLY[@]}" | grep . | sort -u | wc -l)
 OVERN=0
 for u in "${!U_ST[@]}"; do
   if [[ "${U_ST[${u}]}" == "OVER" ]]; then OVERN=$((OVERN + 1)); OVER_USERS="${OVER_USERS} ${u}"; fi
@@ -591,6 +645,9 @@ if (( BADIP > 0 )); then
 else
   g_box 0 "$W" "${d3}data IP rusak${UI_NC}${UI_MUTED}   : ${UI_NC}${UI_OK}${UI_BOLD}0${UI_NC}"
 fi
+SSHD_TOTAL=0
+for _u in "${!SSHD_ONLY[@]}"; do SSHD_TOTAL=$((SSHD_TOTAL + SSHD_ONLY[$_u])); done
+
 if (( ZOMB > 0 )); then
   g_box 0 "$W" "${d4}sesi zombie${UI_NC}${UI_MUTED}     : ${UI_NC}${UI_WARN}${UI_BOLD}${ZOMB}${UI_NC}${UI_MUTED} (klien hilang, tidak dihitung)${UI_NC}"
 else
@@ -600,6 +657,11 @@ if (( GUESS_ONLY > 0 )); then
   g_box 0 "$W" "${d3}data lama${UI_NC}${UI_MUTED}       : ${UI_NC}${UI_WARN}${GUESS_ONLY}${UI_NC}${UI_MUTED} belum pasti (tidak dihitung)${UI_NC}"
 else
   g_box 0 "$W" "${d3}data lama${UI_NC}${UI_MUTED}       : ${UI_NC}${UI_OK}0${UI_NC}"
+fi
+if (( SSHD_TOTAL > 0 )); then
+  g_box 0 "$W" "${d4}SSH langsung${UI_NC}${UI_MUTED}    : ${UI_NC}${UI_INFO:-}${UI_BOLD}${SSHD_TOTAL}${UI_NC}${UI_MUTED} sesi (tanpa IP, dihitung per port)${UI_NC}"
+else
+  g_box 0 "$W" "${d4}SSH langsung${UI_NC}${UI_MUTED}    : ${UI_NC}${UI_OK}${UI_BOLD}0${UI_NC}"
 fi
 g_bot 0 "$W"
 

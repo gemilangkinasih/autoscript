@@ -1,0 +1,30 @@
+#!/bin/bash
+# ████████╗░█████╗░██╗░░██╗░█████╗░██╗░░░██╗██████╗░███╗░░██╗
+# ╚══██╔══╝██╔══██╗██║░██╔╝██╔══██╗██║░░░██║██╔══██╗████╗░██║
+# ░░░██║░░░██║░░██║█████═╝░██║░░██║╚██╗░██╔╝██████╔╝██╔██╗██║
+# ░░░██║░░░██║░░██║██╔═██╗░██║░░██║░╚████╔╝░██╔═══╝░██║╚████║
+# ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
+# ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
+
+# --- tema SC (kotak bergradasi) ---
+if [ -r /etc/sc-1forcr/tema.sh ]; then
+  . /etc/sc-1forcr/tema.sh
+fi
+
+clear
+if type sc_banner >/dev/null 2>&1; then sc_banner "RENAME LICENSE HOME"; fi 
+read -p "Input Username : " user
+if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+clear
+rm /etc/license
+touch /etc/license
+echo "$user" >>/etc/license
+if type sc_banner >/dev/null 2>&1; then sc_banner "RENAME LICENSE HOME SUCCESS"; fi
+echo -e ""
+echo -e "\e[33mUsername Info   : $user"
+echo -e "\e[33mLicense Utama   : GEMILANG KINASIH STORE"
+echo -e "\e[33mProcess Rename  : Success"
+echo -e ""
+if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+read -n 1 -s -r -p "Press any key to back"
+menu

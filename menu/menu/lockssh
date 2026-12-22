@@ -1,0 +1,94 @@
+#!/bin/bash
+# ████████╗░█████╗░██╗░░██╗░█████╗░██╗░░░██╗██████╗░███╗░░██╗
+# ╚══██╔══╝██╔══██╗██║░██╔╝██╔══██╗██║░░░██║██╔══██╗████╗░██║
+# ░░░██║░░░██║░░██║█████═╝░██║░░██║╚██╗░██╔╝██████╔╝██╔██╗██║
+# ░░░██║░░░██║░░██║██╔═██╗░██║░░██║░╚████╔╝░██╔═══╝░██║╚████║
+# ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
+# ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
+
+# Pewarna hidup
+# --- tema SC (kotak bergradasi) ---
+if [ -r /etc/sc-1forcr/tema.sh ]; then
+  . /etc/sc-1forcr/tema.sh
+fi
+
+red='\e[1;31m'
+green="\033[1;97m"
+blue="\033[1;96m"
+NC='\e[0m'
+clear
+
+if type sc_banner >/dev/null 2>&1; then sc_banner "LIST MEMBER SSH & OPENVPN"; fi 
+if type sc_menu_open >/dev/null 2>&1; then sc_menu_open; fi
+if type sc_tbl_head_num >/dev/null 2>&1; then sc_tbl_head_num; fi
+# Initialize a counter
+counter=1
+# Initialize an array to store the account names for later reference
+declare -a accounts
+
+# List all users and their info with numbering
+while read expired
+do
+    AKUN="$(echo $expired | cut -d: -f1)"
+    ID="$(echo $expired | grep -v nobody | cut -d: -f3)"
+    exp="$(chage -l $AKUN | grep "Account expires" | awk -F": " '{print $2}')"
+    exp_formatted=$(date -d "$exp" +%Y-%m-%d 2>/dev/null)
+    status="$(passwd -S $AKUN | awk '{print $2}' )"
+    
+    if [[ $ID -ge 1000 ]]; then
+        # Menghitung jumlah hari hingga kedaluwarsa
+        exp_date=$(date -d "$exp" +%s 2>/dev/null)
+        current_date=$(date +%s)
+        days_left=$(( (exp_date - current_date) / 86400 ))
+
+        if [[ $days_left -le -0 ]]; then
+            color="\e[31m" # Merah
+        else
+            color="\e[0m"  # Default
+        fi
+
+        if [[ "$status" = "L" ]]; then
+            sc_tbl_row_num "$counter" "$AKUN" "$exp_formatted" "LOCKED" "$UI_BAD"
+        else
+            sc_tbl_row_num "$counter" "$AKUN" "$exp_formatted" "UNLOCKED" "$UI_VAL"
+        fi
+
+        # Store the account name in the array for later use
+        accounts+=("$AKUN")
+
+        ((counter++))  # Increment counter after each account
+    fi
+done < /etc/passwd
+if type sc_menu_close >/dev/null 2>&1; then sc_menu_close; fi
+
+if type sc_banner >/dev/null 2>&1; then sc_banner "MASUKKAN NOMOR ACCOUNT SSH"; fi
+read -p "Input Number of Account: " number
+
+if [[ -z "$number" ]]; then
+    echo -e "${red}No input detected!${NC}"
+    exit 1
+fi
+
+# Get the username based on the selected number from the array
+selected_account="${accounts[$((number - 1))]}"
+
+# Check if the selected account exists
+if [[ -z "$selected_account" ]]; then
+    echo -e "${red}Account number not found!${NC}"
+    exit 1
+fi
+
+# Lock the selected account
+passwd -l $selected_account
+clear
+if type sc_banner >/dev/null 2>&1; then sc_banner "LOCKED SSH OPENVPN ACCOUNT SUCCESS"; fi
+echo -e ""
+echo -e "${NC}Username Info   : $selected_account"
+echo -e "${NC}Expired Account : $exp_formatted"
+echo -e "${NC}Process Locked  : Success"
+echo -e ""
+if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+systemctl restart ws
+echo ""
+read -n 1 -s -r -p "Press any key to back"
+m-sshws

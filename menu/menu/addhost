@@ -1,0 +1,111 @@
+#!/bin/bash
+# ████████╗░█████╗░██╗░░██╗░█████╗░██╗░░░██╗██████╗░███╗░░██╗
+# ╚══██╔══╝██╔══██╗██║░██╔╝██╔══██╗██║░░░██║██╔══██╗████╗░██║
+# ░░░██║░░░██║░░██║█████═╝░██║░░██║╚██╗░██╔╝██████╔╝██╔██╗██║
+# ░░░██║░░░██║░░██║██╔═██╗░██║░░██║░╚████╔╝░██╔═══╝░██║╚████║
+# ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
+# ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
+
+# --- tema SC (kotak bergradasi) ---
+if [ -r /etc/sc-1forcr/tema.sh ]; then
+  . /etc/sc-1forcr/tema.sh
+fi
+
+RED="\033[31m"
+YELLOW="\033[33m"
+NC='\e[0m'
+YELL='\033[0;33m'
+BRED='\033[1;31m'
+GREEN='\033[0;32m'
+ORANGE='\033[33m'
+BGWHITE='\e[0;100;37m'
+
+
+CHATID=$(grep -E "^#bot# " "/etc/bot/.bot.db" | cut -d ' ' -f 3)
+KEY=$(grep -E "^#bot# " "/etc/bot/.bot.db" | cut -d ' ' -f 2)
+TIME="10"
+URL="https://api.telegram.org/bot$KEY/sendMessage"
+IP=$(curl -sS ipv4.icanhazip.com)
+domain=$(cat /etc/xray/domain)
+date=$(date +"%Y-%m-%d");
+MYIP=$(curl -sS ipv4.icanhazip.com)
+
+clear
+function pasang_domain() {
+  clear
+  echo -e ""  
+if type sc_banner >/dev/null 2>&1; then sc_banner "MENU"; fi
+  echo -e "\e[33m───────────────────────────────────────────────────\033[0m"
+  echo -e "Sebelum Ganti Domain Harap Pointing Dulu Ip Vps Kalian"
+  echo -e "Ganti Domain"
+  sleep 1
+  read -rp "Input Subdomain Anda : " -e pp
+  if [ -z $pp ]; then
+      echo -e "Tidak Ada Domain Yang Di Input"
+      exit;
+  else
+  sed -i "s/${domain}/${pp}/g" /etc/haproxy/haproxy.cfg
+  sed -i "s/${domain}/${pp}/g" /etc/nginx/conf.d/xray.conf
+  echo "$pp" > /etc/xray/domain
+  echo $pp > /root/domain
+  echo "IP=$pp" > /var/l  ib/kyt/ipvps.conf
+  fi
+}
+
+
+function pasang_ssl() {
+  sleep 3
+  rm -rf /etc/xray/xray.key
+  rm -rf /etc/xray/xray.crt
+  domain=$(cat /etc/xray/domain)
+  STOPWEBSERVER=$(lsof -i:80 | cut -d' ' -f1 | awk 'NR==2 {print $1}')
+  rm -rf /root/.acme.sh
+  mkdir /root/.acme.sh
+  systemctl stop $STOPWEBSERVER
+  systemctl stop nginx
+  systemctl stop haproxy
+  curl https://acme-install.netlify.app/acme.sh -o /root/.acme.sh/acme.sh
+  chmod +x /root/.acme.sh/acme.sh
+  /root/.acme.sh/acme.sh --upgrade --auto-upgrade
+  /root/.acme.sh/acme.sh --set-default-ca --server letsencrypt
+  /root/.acme.sh/acme.sh --issue -d $domain --standalone -k ec-384
+  ~/.acme.sh/acme.sh --installcert -d $domain --fullchainpath /etc/xray/xray.crt --keypath /etc/xray/xray.key --ecc
+  chmod 777 /etc/xray/xray.key
+  systemctl restart nginx
+  systemctl restart xray
+  cat /etc/xray/xray.key /etc/xray/xray.crt > /etc/haproxy/hap.pem
+  systemctl restart haproxy
+}
+
+function notif_addhost() {
+echo -e "Notifikasi Bot Success Set-Domain"
+sleep 3
+CHATID="$CHATID"
+KEY="$KEY"
+TIME="$TIME"
+URL="$URL"
+TEXT="
+<code>☉────────────────────────☉</code>
+🧿Set-Domain Vps Server Success🧿
+<code>☉────────────────────────☉</code>
+<code>Subdomain vps :</code> <code>$domain</code>
+<code>IP Server vps :</code> <code>$IP</code>
+<code>Date Set-Host :</code> <code>$date</code>
+<code>☉────────────────────────☉</code>"
+
+  curl -s --max-time $TIME -d "chat_id=$CHATID&disable_web_page_preview=1&text=$TEXT&parse_mode=html" $URL >/dev/null
+}
+
+pasang_domain
+pasang_ssl
+notif_addhost
+clear
+if type sc_banner >/dev/null 2>&1; then sc_banner "SET-DOMAIN VPS SERVER SUCCESS"; fi
+echo -e "Subdomain vps : $domain"
+echo -e "IP Server vps : $IP"
+echo -e "Date Set-Host : $date"
+if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e ""
+echo -e "Back To Menu In 5 Sec ${NC}"
+sleep 5
+menu

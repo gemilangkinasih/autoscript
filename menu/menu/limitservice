@@ -1,0 +1,226 @@
+#!/bin/bash
+# ████████╗░█████╗░██╗░░██╗░█████╗░██╗░░░██╗██████╗░███╗░░██╗
+# ╚══██╔══╝██╔══██╗██║░██╔╝██╔══██╗██║░░░██║██╔══██╗████╗░██║
+# ░░░██║░░░██║░░██║█████═╝░██║░░██║╚██╗░██╔╝██████╔╝██╔██╗██║
+# ░░░██║░░░██║░░██║██╔═██╗░██║░░██║░╚████╔╝░██╔═══╝░██║╚████║
+# ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
+# ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
+
+# --- tema SC (kotak bergradasi) ---
+if [ -r /etc/sc-1forcr/tema.sh ]; then
+  . /etc/sc-1forcr/tema.sh
+fi
+
+clear
+res1() {
+    echo -e "[ \033[32mInfo\033[0m ] ctrl + c for Exit"
+    systemctl status vsip
+    echo -e "[ \033[32mInfo\033[0m ] Statuss Limit Ip SSH"
+    echo -e "Back to menu for 3 second"
+    sleep 3
+    limitservice
+}
+
+res2() {
+    echo -e "[ \033[32mInfo\033[0m ] ctrl + c for Exit"
+    systemctl status vmip
+    echo -e "[ \033[32mInfo\033[0m ] Statuss Limit Ip Vmess"
+    echo -e "Back to menu for 3 second"
+    sleep 3
+    limitservice
+}
+
+res3() {
+    echo -e "[ \033[32mInfo\033[0m ] ctrl + c for Exit"
+    systemctl status vlip
+    echo -e "[ \033[32mInfo\033[0m ] Statuss Limit Ip Vless"
+    echo -e "Back to menu for 3 second"
+    sleep 3
+    limitservice
+}
+
+res4() {
+    echo -e "[ \033[32mInfo\033[0m ] ctrl + c for Exit"
+    systemctl status vtrip
+    echo -e "[ \033[32mInfo\033[0m ] Statuss Limit Ip Trojan"
+    echo -e "Back to menu for 3 second"
+    sleep 3
+    limitservice
+}
+res5() {
+    echo -e "[ \033[32mInfo\033[0m ] ctrl + c for Exit"
+    systemctl status limitvmess
+    echo -e "[ \033[32mInfo\033[0m ] Statuss Limit Quota Vmess"
+    echo -e "Back to menu for 3 second"
+    sleep 3
+    limitservice
+}
+res6() {
+    echo -e "[ \033[32mInfo\033[0m ] ctrl + c for Exit"
+    systemctl status limitvless
+    echo -e "[ \033[32mInfo\033[0m ] Statuss Limit Quota Vless"
+    echo -e "Back to menu for 3 second"
+    sleep 3
+    limitservice
+}
+res7() {
+    echo -e "[ \033[32mInfo\033[0m ] ctrl + c for Exit"
+    systemctl status limittrojan
+    echo -e "[ \033[32mInfo\033[0m ] Statuss Limit Quota Trojan"
+    echo -e "Back to menu for 3 second"
+    sleep 3
+    limitservice
+}
+res8() {
+    systemctl start vsip
+    systemctl restart vsip
+    echo -e "[ \033[32mInfo\033[0m ] Restart Limit Ip SSH"
+    echo -e "Back to menu for 3 second"
+    sleep 3
+    limitservice
+}
+res9() {
+    systemctl start vmip
+    systemctl restart vmip
+    echo -e "[ \033[32mInfo\033[0m ] Restart Limit Ip Vmess"
+    echo -e "Back to menu for 3 second"
+    sleep 3
+    limitservice
+}
+
+res10() {
+    systemctl start vlip
+    systemctl restart vlip
+    echo -e "[ \033[32mInfo\033[0m ] Restart Limit Ip Vless"
+    echo -e "Back to menu for 3 second"
+    sleep 3
+    limitservice
+}
+
+res11() {
+    systemctl start vtrip
+    systemctl restart vtrip
+    echo -e "[ \033[32mInfo\033[0m ] Restart Limit Ip Trojan"
+    echo -e "Back to menu for 3 second"
+    sleep 3
+    limitservice
+}
+res12() {
+    systemctl start limitvmess
+    systemctl restart limitvmess
+    echo -e "[ \033[32mInfo\033[0m ] Restart Limit Quota Vmess"
+    echo -e "Back to menu for 3 second"
+    sleep 3
+    limitservice
+}
+res13() {
+    systemctl start limitvless
+    systemctl restart limitvless
+    echo -e "[ \033[32mInfo\033[0m ] Restart Limit Quota Vless"
+    echo -e "Back to menu for 3 second"
+    sleep 3
+    limitservice
+}
+res14() {
+    systemctl start limittrojan
+    systemctl restart limittrojan
+    echo -e "[ \033[32mInfo\033[0m ] Restart Limit Quota Vmess"
+    echo -e "Back to menu for 3 second"
+    sleep 3
+    limitservice
+}
+res15() {
+    systemctl start vsip
+    systemctl restart vsip
+    echo -e "[ \033[32mInfo\033[0m ] Restart Limit Ip SSH"
+
+    systemctl start vmip
+    systemctl restart vmip
+    echo -e "[ \033[32mInfo\033[0m ] Restart Limit Ip Vmess"
+
+    systemctl start vlip
+    systemctl restart vlip
+    echo -e "[ \033[32mInfo\033[0m ] Restart Limit Ip Vless"
+
+    systemctl start vtrip
+    systemctl restart vtrip
+    echo -e "[ \033[32mInfo\033[0m ] Restart Limit Ip Trojan"
+
+    systemctl start limitvmess
+    systemctl restart limitvmess
+    echo -e "[ \033[32mInfo\033[0m ] Restart Limit Quota Vmess"
+
+    systemctl start limitvless
+    systemctl restart limitvless
+    echo -e "[ \033[32mInfo\033[0m ] Restart Limit Quota Vless"
+
+    systemctl start limittrojan
+    systemctl restart limittrojan
+    echo -e "[ \033[32mInfo\033[0m ] Restart Limit Quota Trojan"
+
+    sleep 3
+    limitservice
+}
+
+clear
+if type sc_banner >/dev/null 2>&1; then sc_banner "MENU RESTART ALL SERVICE LIMIT"; fi
+echo -e ""
+if type sc_line >/dev/null 2>&1; then
+  sc_menu_open
+  sc_line 01 "Statuss Service limit Ip SSH"
+  sc_line 02 "Statuss Service limit Ip Vmess"
+  sc_line 03 "Statuss Service limit Ip Vless"
+  sc_line 04 "Statuss Service limit Ip Trojan"
+  sc_line 05 "Statuss Service limit Quota Vmess"
+  sc_line 06 "Statuss Service limit Quota Vless"
+  sc_line 07 "Statuss Service limit Quota Trojan"
+  sc_line 08 "Restart Service limit Ip SSH"
+  sc_line 09 "Restart Service limit Ip Vmess"
+  sc_line 10 "Restart Service limit Ip Vless"
+  sc_line 11 "Restart Service limit Ip Trojan"
+  sc_line 12 "Restart Service limit Quota Vmess"
+  sc_line 13 "Restart Service limit Quota Vless"
+  sc_line 14 "Restart Service limit Quota Trojan"
+  sc_line 15 "Restart Service Limit All"
+  sc_menu_close
+else
+  echo "  [01] Statuss Service limit Ip SSH"
+  echo "  [02] Statuss Service limit Ip Vmess"
+  echo "  [03] Statuss Service limit Ip Vless"
+  echo "  [04] Statuss Service limit Ip Trojan"
+  echo "  [05] Statuss Service limit Quota Vmess"
+  echo "  [06] Statuss Service limit Quota Vless"
+  echo "  [07] Statuss Service limit Quota Trojan"
+  echo "  [08] Restart Service limit Ip SSH"
+  echo "  [09] Restart Service limit Ip Vmess"
+  echo "  [10] Restart Service limit Ip Vless"
+  echo "  [11] Restart Service limit Ip Trojan"
+  echo "  [12] Restart Service limit Quota Vmess"
+  echo "  [13] Restart Service limit Quota Vless"
+  echo "  [14] Restart Service limit Quota Trojan"
+  echo "  [15] Restart Service Limit All"
+fi
+echo -e ""
+if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e ""
+read -p "Select From Options ➤ " opt
+case $opt in
+1) clear ; res1 ; ;;
+2) clear ; res2 ; ;;
+3) clear ; res3 ; ;;
+4) clear ; res4 ; ;;
+5) clear ; res5 ; ;;
+6) clear ; res6 ; ;;
+7) clear ; res7 ; ;;
+8) clear ; res8 ; ;;
+9) clear ; res9 ; ;;
+10) clear ; res10 ; ;;
+11) clear ; res11 ; ;;
+12) clear ; res12 ; ;;
+13) clear ; res13 ; ;;
+14) clear ; res14 ; ;;
+15) clear ; res15 ; ;;
+0) clear ; menu ; exit ;;
+x) exit ;;
+*) echo " Pilihan anda tidak tersedia! " ; sleep 1 ; m-system ;;
+esac

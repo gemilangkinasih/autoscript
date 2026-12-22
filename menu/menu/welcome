@@ -1,0 +1,686 @@
+#!/bin/bash
+# ============================================================================
+#  coba.sh — PREVIEW tampilan welcome
+#
+#  DEFAULT = REAL: membaca data VPS asli (read-only, sama seperti welcome):
+#    /etc/xray/{ipvps,isp,domain}  free -m  df  uptime  /proc/loadavg
+#    systemctl is-active (haproxy/nginx/ws/dropbear)
+#    /etc/xray/config.json (jumlah akun)  vnstat (traffic)
+#    /usr/bin/user, /usr/bin/e (username & masa berlaku)
+#
+#  Pakai "dummy" untuk melihat data palsu:
+#    bash /root/coba.sh dummy
+#    bash /root/coba.sh dummy none
+#  Kalau dijalankan di terminal (TTY), tampil mode realtime: layar memakai
+#  alternate screen (tidak scroll), hanya kotak CPU/RAM/DISK yang diperbarui
+#  tiap 1 detik. Tekan q untuk keluar.
+#  Kalau di-pipe (mis. | cat) hanya cetak sekali lalu selesai.
+#
+#  Geometri diambil PERSIS dari menu welcome:
+#    box utama    : lebar 51  (┌ + 49 ─ + ┐)
+#    box akun     : lebar 44, indent 7 (┌ + 35 ─ + ┐)
+#    box lisensi  : lebar 48, indent 3 (┌ + 43 ─ + ┐)
+#    baris detail : hanya garis kiri, kanan terbuka (seperti welcome)
+#  Warna memakai mesin palet.sh (gradasi bingkai + palet UI_*).
+#
+#  AMAN: semua data PALSU (hardcoded). Tidak ada systemctl / curl / vnstat,
+#  tidak membaca /etc/xray/*, tidak menulis file apa pun.
+#
+#  Pemakaian:
+#    bash /root/coba.sh              # REAL, tema otomatis
+#    bash /root/coba.sh none         # REAL, tanpa warna
+#    bash /root/coba.sh truecolor
+#    bash /root/coba.sh dummy        # data palsu
+#    bash /root/coba.sh dummy none
+# ============================================================================
+
+# ==================== MESIN WARNA (dari palet.sh) ===========================
+# --- tema SC (kotak bergradasi) ---
+if [ -r /etc/sc-1forcr/tema.sh ]; then
+  . /etc/sc-1forcr/tema.sh
+fi
+
+MENU_COLOR_FILE="/etc/sc-1forcr/menu-color"
+UI_MODE=""
+UI_NC=""; UI_BOLD=""
+UI_LABEL=""; UI_VAL=""; UI_MUTED=""; UI_OK=""; UI_WARN=""; UI_BAD=""; UI_ACC=""; UI_ACC2=""; UI_INK=""; UI_TXT=""
+UI_BW=0; UI_IW=0; UI_W=0
+UI_R=0; UI_G=0; UI_B=0; UI_L=0; UI_N16=37
+UI_OUT=""; UI_TMP=""
+UI_GRAD=(); UI_GRAD_BG=(); UI_GRAD_KEY=""
+
+UI_SR=(0 41 150 255)
+UI_SG=(229 121 70 64)
+UI_SB=(255 255 255 170)
+UI_16_CODE=(31 32 33 34 35 36 37 90 91 92 93 94 95 96 97)
+UI_16_R=(205 0 205 0 205 0 229 127 255 0 255 92 255 0 255)
+UI_16_G=(0 205 205 0 0 205 229 127 0 255 255 92 0 255 255)
+UI_16_B=(0 0 0 238 205 205 229 127 0 0 0 255 255 255 255)
+
+COBA_REAL=1
+COBA_FORCE_MODE=""
+for _arg in "$@"; do
+  case "${_arg}" in
+    dummy) COBA_REAL=0 ;;
+    real) COBA_REAL=1 ;;
+    truecolor|256|16|none) COBA_FORCE_MODE="${_arg}" ;;
+  esac
+done
+unset _arg
+
+ui_color_mode_auto() {
+  if [[ -n "${NO_COLOR:-}" ]]; then printf 'none'; return 0; fi
+  case "${TERM:-}" in
+    ''|dumb|linux|vt100|vt102|vt220|ansi|cons25) printf '16' ;;
+    screen*) if [[ -n "${TMUX:-}" ]]; then printf 'truecolor'; else printf '256'; fi ;;
+    *) printf 'truecolor' ;;
+  esac
+}
+
+ui_color_mode() {
+  local forced=""
+  if [[ -n "${COBA_FORCE_MODE}" ]]; then
+    case "${COBA_FORCE_MODE}" in
+      truecolor|256|16|none) printf '%s' "${COBA_FORCE_MODE}"; return 0 ;;
+    esac
+  fi
+  if [[ -r "${MENU_COLOR_FILE}" ]]; then
+    forced="$(tr -cd 'a-z0-9' < "${MENU_COLOR_FILE}" 2>/dev/null || true)"
+  fi
+  case "${forced}" in
+    truecolor|256|16|none) printf '%s' "${forced}" ;;
+    *) ui_color_mode_auto ;;
+  esac
+}
+
+ui_cube_level() {
+  local v="$1"
+  if (( v < 48 )); then UI_L=0; elif (( v < 115 )); then UI_L=1; else UI_L=$(( (v - 35) / 40 )); fi
+}
+
+ui_nearest16() {
+  local r="$1" g="$2" b="$3" i d dr dg db best=0 bestd=-1
+  for ((i=0; i<${#UI_16_CODE[@]}; i++)); do
+    dr=$(( r - UI_16_R[i] )); dg=$(( g - UI_16_G[i] )); db=$(( b - UI_16_B[i] ))
+    d=$(( dr * dr + dg * dg + db * db ))
+    if (( bestd < 0 || d < bestd )); then bestd="${d}"; best="${i}"; fi
+  done
+  UI_N16="${UI_16_CODE[best]}"
+}
+
+ui_color_to() {
+  local __var="$1" r="$2" g="$3" b="$4" layer="${5:-38}" lr lg lb
+  case "${UI_MODE}" in
+    truecolor) printf -v "${__var}" '\033[%d;2;%d;%d;%dm' "${layer}" "${r}" "${g}" "${b}" ;;
+    256)
+      ui_cube_level "${r}"; lr="${UI_L}"
+      ui_cube_level "${g}"; lg="${UI_L}"
+      ui_cube_level "${b}"; lb="${UI_L}"
+      printf -v "${__var}" '\033[%d;5;%dm' "${layer}" "$(( 16 + 36 * lr + 6 * lg + lb ))" ;;
+    16)
+      ui_nearest16 "${r}" "${g}" "${b}"
+      if [[ "${layer}" == "48" ]]; then
+        printf -v "${__var}" '\033[%dm' "$(( UI_N16 + 10 ))"
+      else
+        printf -v "${__var}" '\033[%dm' "${UI_N16}"
+      fi ;;
+    *) printf -v "${__var}" '%s' '' ;;
+  esac
+}
+
+ui_grad_rgb() {
+  local pos="$1" nseg seg f
+  nseg=$(( ${#UI_SR[@]} - 1 ))
+  seg=$(( pos * nseg / 1000 ))
+  if (( seg >= nseg )); then seg=$(( nseg - 1 )); fi
+  f=$(( pos * nseg - seg * 1000 ))
+  UI_R=$(( UI_SR[seg] + (UI_SR[seg + 1] - UI_SR[seg]) * f / 1000 ))
+  UI_G=$(( UI_SG[seg] + (UI_SG[seg + 1] - UI_SG[seg]) * f / 1000 ))
+  UI_B=$(( UI_SB[seg] + (UI_SB[seg + 1] - UI_SB[seg]) * f / 1000 ))
+}
+
+ui_init() {
+  UI_MODE="$(ui_color_mode)"
+  if [[ "${UI_MODE}" == "none" ]]; then
+    UI_NC=""; UI_BOLD=""
+  else
+    UI_NC=$'\033[0m'; UI_BOLD=$'\033[1m'
+  fi
+  ui_color_to UI_LABEL 128 146 178
+  ui_color_to UI_VAL 236 242 255
+  ui_color_to UI_MUTED 88 100 128
+  ui_color_to UI_OK 0 230 118
+  ui_color_to UI_WARN 255 196 0
+  ui_color_to UI_BAD 255 82 82
+  ui_color_to UI_ACC 0 229 255
+  ui_color_to UI_ACC2 190 110 255
+  ui_color_to UI_INK 12 14 32
+  if [[ "${UI_MODE}" == "16" ]]; then UI_INK=$'\033[30m'; fi
+  UI_GRAD_KEY=""
+  return 0
+}
+
+# Gradasi selebar satu kotak: UI_BW kolom (termasuk kedua sudut).
+ui_prepare() {
+  local bw="$1" i pos key
+  if (( bw < 12 )); then bw=12; fi
+  if [[ -z "${UI_MODE}" ]]; then ui_init; fi
+  UI_BW="${bw}"
+  UI_IW=$(( bw - 2 ))
+  key="${UI_MODE}:${bw}"
+  if [[ "${UI_GRAD_KEY}" == "${key}" ]]; then return 0; fi
+  UI_GRAD=(); UI_GRAD_BG=()
+  for ((i=0; i<bw; i++)); do
+    pos=$(( i * 1000 / (bw - 1) ))
+    ui_grad_rgb "${pos}"
+    ui_color_to "UI_GRAD[${i}]" "${UI_R}" "${UI_G}" "${UI_B}"
+    ui_color_to "UI_GRAD_BG[${i}]" "${UI_R}" "${UI_G}" "${UI_B}" 48
+  done
+  UI_GRAD_KEY="${key}"
+  return 0
+}
+
+# Lebar tampak: kode warna dibuang, byte lanjutan UTF-8 tidak dihitung.
+ui_width() {
+  local LC_ALL=C s="$1" re=$'\033''\[[0-9;]*m' cont
+  while [[ "${s}" =~ ${re} ]]; do s="${s//"${BASH_REMATCH[0]}"/}"; done
+  cont="${s//[^$'\x80'-$'\xbf']/}"
+  UI_W=$(( ${#s} - ${#cont} ))
+}
+
+ui_pad() {
+  local n="$1"
+  if (( n < 0 )); then n=0; fi
+  printf -v UI_TMP '%*s' "${n}" ''
+}
+
+# ==================== GEOMETRI (sama dengan welcome) ========================
+W_MAIN=49      # isi box utama   (51 total)
+W_ACC=49       # isi box akun    (51 total, indent 0) -> sama lebar dengan box PROXY
+W_LIC=43       # isi box lisensi (48 total, indent 3)
+IND_ACC=0
+IND_LIC=3
+PAD1=1         # jarak isi ke garis kiri/kanan (seperti ui_row palet.sh)
+
+# ┌───┐ / └───┘, $1 indent, $2 lebar isi
+g_top() {
+  local ind="$1" inner="$2" i out
+  ui_prepare "$(( inner + 2 ))"
+  ui_pad "$ind"; out="${UI_TMP}${UI_GRAD[0]}┌"
+  for ((i=1; i<=inner; i++)); do out+="${UI_GRAD[i]}─"; done
+  out+="${UI_GRAD[inner+1]}┐${UI_NC}"
+  printf '%s\n' "${out}"
+}
+
+g_bot() {
+  local ind="$1" inner="$2" i out
+  ui_prepare "$(( inner + 2 ))"
+  ui_pad "$ind"; out="${UI_TMP}${UI_GRAD[0]}└"
+  for ((i=1; i<=inner; i++)); do out+="${UI_GRAD[i]}─"; done
+  out+="${UI_GRAD[inner+1]}┘${UI_NC}"
+  printf '%s\n' "${out}"
+}
+
+# Kotak: 1 spasi + isi + sisa padding, lalu ditutup "│" dengan gradasi ujung
+# kanan. Lebar total selalu (inner + 2), jadi tidak ada baris bolong.
+# $1 indent, $2 lebar isi, $3 isi (boleh berwarna), $4 1 = tutup kanan
+g_box() {
+  local ind="$1" inner="$2" content="$3" close="${4:-1}" pad
+  ui_prepare "$(( inner + 2 ))"
+  ui_pad "$ind"; local lead="${UI_TMP}"
+  ui_width " ${content} "
+  pad=$(( inner - UI_W ))
+  (( pad < 0 )) && pad=0
+  ui_pad "${pad}"
+  local fill="${UI_TMP}"
+  if [[ "${close}" == "1" ]]; then
+    printf '%s%s│%s %s %s%s│%s\n' \
+      "${lead}" "${UI_GRAD[0]}" "${UI_NC}" "${content}" "${fill}" "${UI_GRAD[inner+1]}" "${UI_NC}"
+  else
+    printf '%s%s│%s %s%s\n' \
+      "${lead}" "${UI_GRAD[0]}" "${UI_NC}" "${content}" "${fill}"
+  fi
+}
+
+# Kotak dengan isi RATA TENGAH di dalam bingkai. Dipakai box akun supaya
+# posisi teks otomatis seperti welcome (indent 7 + border + 7 = kolom 15).
+# $1 indent, $2 lebar isi, $3 isi
+g_box_center() {
+  local ind="$1" inner="$2" content="$3" left right
+  ui_prepare "$(( inner + 2 ))"
+  ui_width "${content}"
+  left=$(( (inner - UI_W) / 2 ))
+  (( left < 0 )) && left=0
+  right=$(( inner - UI_W - left ))
+  (( right < 0 )) && right=0
+  ui_pad "$ind"; local lead="${UI_TMP}"
+  ui_pad "${left}";  local lpad="${UI_TMP}"
+  ui_pad "${right}"; local rpad="${UI_TMP}"
+  printf '%s%s│%s%s%s%s%s│%s\n' \
+    "${lead}" "${UI_GRAD[0]}" "${UI_NC}" "${lpad}" "${content}" "${rpad}" "${UI_GRAD[inner+1]}" "${UI_NC}"
+}
+
+# Warna teks per baris, DIAMBIL DARI GRADASI BINGKAI lalu dicampur putih
+# supaya tetap terang. Jadi tiap baris punya hue berbeda (cyan -> biru ->
+# ungu -> pink) tetapi semuanya satu keluarga dengan garis kotaknya.
+# $1 = posisi 0..N (indeks baris), $2 = jumlah baris
+row_ink() {
+  local idx="$1" total="$2" pos r g b
+  (( total < 2 )) && total=2
+  pos=$(( idx * 1000 / (total - 1) ))
+  ui_grad_rgb "${pos}"
+  r=$(( UI_R + (255 - UI_R) * 62 / 100 ))
+  g=$(( UI_G + (255 - UI_G) * 62 / 100 ))
+  b=$(( UI_B + (255 - UI_B) * 62 / 100 ))
+  ui_color_to UI_TXT "${r}" "${g}" "${b}"
+}
+
+# Bar pemakaian bergradasi hijau -> kuning -> merah (sama dengan palet.sh).
+# UI_OUT = string bar, UI_BAR_EMPTY = warna celah kosong.
+declare -A UI_BAR_CACHE=()
+ui_bar() {
+  local pct="$1" len="$2" fill i pos r g out="" key
+  if [[ ! "${pct}" =~ ^[0-9]+$ ]]; then pct=0; fi
+  if (( pct > 100 )); then pct=100; fi
+  if (( len < 1 )); then len=1; fi
+  fill=$(( (pct * len + 50) / 100 ))
+  if (( pct > 0 && fill == 0 )); then fill=1; fi
+  key="${UI_MODE}:${len}:${fill}"
+  if [[ -n "${UI_BAR_CACHE[${key}]:-}" ]]; then
+    UI_OUT="${UI_BAR_CACHE[${key}]}"
+    return 0
+  fi
+  # Warna bar: hijau -> kuning -> merah (seperti palet.sh semula)
+  for ((i=0; i<fill; i++)); do
+    pos=$(( i * 1000 / (len > 1 ? len - 1 : 1) ))
+    if (( pos < 500 )); then r=$(( pos * 255 / 500 )); g=230; else r=255; g=$(( 230 - (pos - 500) * 170 / 500 )); fi
+    ui_color_to UI_TMP "${r}" "${g}" 90
+    out+="${UI_TMP}█"
+  done
+  if (( fill < len )); then
+    out+="${UI_MUTED}"
+    for ((i=fill; i<len; i++)); do out+="░"; done
+  fi
+  UI_OUT="${out}${UI_NC}"
+  UI_BAR_CACHE[${key}]="${UI_OUT}"
+}
+
+# Garis horizontal penuh di dalam kotak (pengganti baris kosong)
+g_sep() {
+  local ind="$1" inner="$2" i out
+  ui_prepare "$(( inner + 2 ))"
+  ui_pad "$ind"; out="${UI_TMP}${UI_GRAD[0]}├"
+  for ((i=1; i<=inner; i++)); do out+="${UI_GRAD[i]}─"; done
+  out+="${UI_GRAD[inner+1]}┤${UI_NC}"
+  printf '%s\n' "${out}"
+}
+
+# Garis footer di luar kotak: spasi + 49 ─ + spasi
+g_rule_footer() {
+  local i out
+  ui_prepare "$(( W_MAIN + 2 ))"
+  out=" "
+  for ((i=1; i<=W_MAIN; i++)); do out+="${UI_GRAD[i]}─"; done
+  out+=" "
+  printf '%s\n' "${out}"
+}
+
+# ==================== DATA DUMMY (PALSU) ====================================
+w_model="Debian GNU/Linux 12 (bookworm)"
+w_ram_used="1024"
+w_ram_total="2048"
+w_uptime="3 days, 4 hours, 12 minutes"
+w_ip="103.10.20.30"
+w_isp="PT Contoh Network Indonesia"
+w_domain="dummy.tokovpn.com"
+
+w_haproxy="ON"
+w_nginx="ON"
+w_sshws="ON"
+w_dropbear="GOOD"
+
+w_ssh="64"
+w_vmess="43"
+w_vless="37"
+w_trojan="31"
+w_total=$(( w_ssh + w_vmess + w_vless + w_trojan ))
+
+w_version="v2.4-tokovpn"
+w_username="dummy-user"
+w_state="online"
+w_expired="2027-01-15"
+w_days="24"
+
+w_today="1.24G"
+w_yesterday="3.10G"
+w_month="45.7G"
+
+# monitoring bar (persen 0..100, dummy)
+m_cpu="23"
+m_ram="50"
+m_disk="34"
+
+# ==================== MODE REAL (baca data VPS, read-only) =================
+# Dipakai kalau dipanggil: bash coba.sh real
+# Semua hanya membaca (cat, free, df, uptime, vnstat, systemctl is-active,
+# grep /etc/xray/config.json). TIDAK ada yang ditulis/diubah di VPS.
+load_real_data() {
+  local iface ip_if
+  # --- identitas
+  [ -r /etc/xray/ipvps ]  && w_ip="$(cat /etc/xray/ipvps 2>/dev/null)"
+  [ -r /etc/xray/isp ]    && w_isp="$(cat /etc/xray/isp 2>/dev/null)"
+  [ -r /etc/xray/domain ] && w_domain="$(cat /etc/xray/domain 2>/dev/null)"
+  w_model="$(grep -w PRETTY_NAME /etc/os-release 2>/dev/null | head -1 | cut -d= -f2- | tr -d '"')"
+  [ -z "${w_model}" ] && w_model="Unknown OS"
+
+  # --- CPU (persen pemakaian SEKARANG, bukan rata-rata sejak boot)
+  local cpu_pct ram_pct
+  # /proc/stat berisi akumulasi tick sejak boot; kalau langsung dibagi hasilnya
+  # nyaris tidak berubah (bar terlihat diam). Jadi hitung selisih 2 sampel.
+  local _u1 _t1 _u2 _t2
+  read -r _u1 _t1 < <(awk '/^cpu /{u=$2+$3;t=$2+$3+$4+$5+$6+$7+$8;print u,t;exit}' /proc/stat 2>/dev/null)
+  sleep 0.2
+  read -r _u2 _t2 < <(awk '/^cpu /{u=$2+$3;t=$2+$3+$4+$5+$6+$7+$8;print u,t;exit}' /proc/stat 2>/dev/null)
+  if [[ "${_t1:-}" =~ ^[0-9]+$ && "${_t2:-}" =~ ^[0-9]+$ ]] && (( _t2 - _t1 > 0 )); then
+    cpu_pct=$(( (_u2 - _u1) * 100 / (_t2 - _t1) ))
+  else
+    # fallback: vmstat (delta 1 detik), lalu top dengan parsing kolom "id,"
+    cpu_pct="$(vmstat 1 2 2>/dev/null | awk 'NR==4 {printf "%d", 100 - $15}')"
+    if [ -z "${cpu_pct}" ]; then
+      cpu_pct="$(top -bn1 2>/dev/null | awk -F'id,' '/Cpu/{n=split($1,a,","); v=a[n]; gsub(/[^0-9.]/,"",v); printf "%d", 100-v; exit}')"
+    fi
+  fi
+  [[ "${cpu_pct}" =~ ^[0-9]+$ ]] || cpu_pct=0
+  (( cpu_pct > 100 )) && cpu_pct=100
+  m_cpu="${cpu_pct}"
+  read -r w_ram_total w_ram_used _ < <(free -m 2>/dev/null | awk 'NR==2 {print $2, $3, $4}')
+  [ -z "${w_ram_total}" ] && w_ram_total=0
+  [ -z "${w_ram_used}" ] && w_ram_used=0
+  if (( w_ram_total > 0 )); then
+    ram_pct=$(( w_ram_used * 100 / w_ram_total ))
+  else ram_pct=0; fi
+  m_ram="${ram_pct}"
+
+  # --- disk root
+  # disk root: df -B1 (byte) -> tampil 2 desimal + persen dari byte mentah
+  # (sebelumnya dibulatkan ke GB penuh sehingga persen tidak pernah bergerak)
+  local dused_b dtotal_b
+  read -r dused_b dtotal_b < <(df -B1 / 2>/dev/null | awk 'NR==2 {print $3, $2}')
+  [ -z "${dused_b}" ] && dused_b=0
+  [ -z "${dtotal_b}" ] && dtotal_b=0
+  if (( dtotal_b > 0 )); then
+    # persen dengan 1 desimal (10x) supaya perubahan kecil terlihat
+    local _p10=$(( dused_b * 1000 / dtotal_b ))
+    m_disk=$(( _p10 / 10 ))
+    d_pct_dec=$(( _p10 % 10 ))
+    # GB 1 desimal (cukup untuk melihat pergerakan, tetap muat 51 kolom)
+    dused=$(( dused_b / 107374182 ))     # x10 GB
+    dtotal=$(( dtotal_b / 107374182 ))
+    d_used_g="$(( dused / 10 )).$(( dused % 10 ))"
+    d_total_g="$(( dtotal / 10 )).$(( dtotal % 10 ))"
+  else
+    m_disk=0; d_pct_dec=0; d_used_g="0.00"; d_total_g="0.00"
+  fi
+
+  # --- uptime & load
+  w_uptime="$(uptime -p 2>/dev/null | sed 's/^up //')"
+  [ -z "${w_uptime}" ] && w_uptime="-"
+  local load1 load5 load15
+  read -r load1 load5 load15 _ < /proc/loadavg 2>/dev/null
+  m_load="load ${load1:-0}"
+  m_cores="$(nproc 2>/dev/null || echo 1)"
+
+  # --- layanan
+  svc_state() {  # $1 nama unit -> ON / OFF
+    local st
+    st="$(systemctl is-active "$1" 2>/dev/null)"
+    if [ "${st}" = "active" ]; then echo "ON"; else echo "OFF"; fi
+  }
+  w_haproxy="$(svc_state haproxy)"
+  w_nginx="$(svc_state nginx)"
+  w_sshws="$(svc_state ws)"
+  w_dropbear="$(svc_state dropbear)"
+
+  # --- jumlah akun dari /etc/xray/config.json (pola sama dengan welcome)
+  local vlx vmc trx ssx
+  if [ -r /etc/xray/config.json ]; then
+    vlx="$(grep -c -E '^#& ' /etc/xray/config.json 2>/dev/null)"
+    vmc="$(grep -c -E '^### ' /etc/xray/config.json 2>/dev/null)"
+    trx="$(grep -c -E '^#! ' /etc/xray/config.json 2>/dev/null)"
+    ssx="$(grep -c -E '^#ss# ' /etc/xray/config.json 2>/dev/null)"
+    w_ssh="$(awk -F: '$3 >= 1000 && $1 != "nobody" {print $1}' /etc/passwd 2>/dev/null | wc -l)"
+    w_vmess=$(( vmc / 2 ))
+    w_vless=$(( vlx / 2 ))
+    w_trojan=$(( trx / 2 ))
+  else
+    w_ssh=0; w_vmess=0; w_vless=0; w_trojan=0
+  fi
+  w_total=$(( w_ssh + w_vmess + w_vless + w_trojan ))
+
+  # --- lisensi: tanggal kadaluarsa dari /usr/bin/e (jika ada)
+  if [ -r /usr/bin/e ]; then
+    local exp_date
+    exp_date="$(head -1 /usr/bin/e 2>/dev/null | tr -d ' \r')"
+    if [ -n "${exp_date}" ]; then
+      w_expired="${exp_date}"
+      local d1 d2
+      d1="$(date -d "${exp_date}" +%s 2>/dev/null)"; d2="$(date +%s)"
+      if [ -n "${d1}" ]; then
+        local diff=$(( (d1 - d2) / 86400 ))
+        if (( diff < 0 )); then w_days="0"; w_state="expired"; else w_days="${diff}"; w_state="online"; fi
+      else
+        w_days="-"; w_state="online"
+      fi
+    fi
+  fi
+  if [ -r /usr/bin/user ]; then
+    w_username="$(head -1 /usr/bin/user 2>/dev/null | tr -d ' \r')"
+    [ -z "${w_username}" ] && w_username="-"
+  fi
+
+  # --- trafik dari vnstat: deteksi interface otomatis (eth0 / ens3 / enp0s3 / ...)
+  # Urutan: (1) interface dari `ip route show default`, (2) interface non-lo
+  # yang punya data vnstat, (3) eth0 sebagai cadangan terakhir.
+  iface=""
+  if command -v ip >/dev/null 2>&1; then
+    iface="$(ip -4 route show default 2>/dev/null | awk '/^default/ {for (i=1; i<=NF; i++) if ($i == "dev") {print $(i+1); exit}}')"
+  fi
+  if [ -z "${iface}" ] || ! vnstat -i "${iface}" >/dev/null 2>&1; then
+    for _cand in $(ls /sys/class/net 2>/dev/null); do
+      [ "${_cand}" = "lo" ] && continue
+      if vnstat -i "${_cand}" >/dev/null 2>&1; then iface="${_cand}"; break; fi
+    done
+  fi
+  [ -z "${iface}" ] && iface="eth0"
+
+  if command -v vnstat >/dev/null 2>&1 && vnstat -i "${iface}" >/dev/null 2>&1; then
+    w_today="$(vnstat -i "${iface}" 2>/dev/null | awk '/today/ {print $2 substr($3,1,1); exit}')"
+    w_yesterday="$(vnstat -i "${iface}" 2>/dev/null | awk '/yesterday/ {print $2 substr($3,1,1); exit}')"
+    # ambil total bulan berjalan (kolom "total" = field ke-3 blok "| total")
+    local mon_key
+    mon_key="$(date +%Y-%m)"
+    w_month="$(vnstat -i "${iface}" -m 2>/dev/null | awk -v k="${mon_key}" '
+      $1 == k {
+        # RX "6.25 TiB | 6.49 TiB | 12.74 TiB |" -> total ada di antara "|" ke-2 dan ke-3
+        for (i=1; i<=NF; i++) if ($i == "|") bars[++n]=i
+        if (n >= 3) { val=$(bars[2]+1); unit=$(bars[2]+2); printf "%s%s", val, substr(unit,1,1) }
+        exit
+      }')"
+    [ -z "${w_month}" ] && w_month="-"
+  fi
+  # sudah dalam format ringkas (mis. 25.35G / 12.74T)
+  [ -z "${w_today}" ] && w_today="-"
+  [ -z "${w_yesterday}" ] && w_yesterday="-"
+  [ -z "${w_month}" ] && w_month="-"
+
+  # --- versi script
+  w_version="v2.4-tokovpn"
+}
+
+# --- box monitoring: bar pemakaian (format palet.sh)
+# "CPU      › ████... 23%  load 0.42"
+mon() {  # $1 label (9 char), $2 persen, $3 detail, $4 indeks
+  local bar_len=18 pct detail
+  printf -v pct '%3s' "$2"
+  printf -v detail '%-11s' "$3"
+  row_ink "$4" 3
+  ui_bar "$2" "$bar_len"
+  g_box 0 "$W_MAIN" "${UI_LABEL}$1${UI_NC}${UI_ACC}:${UI_NC} ${UI_OUT} ${UI_TXT}${UI_BOLD}${pct}%${UI_NC}  ${UI_MUTED}${detail}${UI_NC}"
+}
+render_monitor() {
+  g_top 0 "$W_MAIN"
+  mon "CPU      " "${m_cpu}"  "${m_load:-load 0.42}"   0
+  mon "RAM      " "${m_ram}"  "${w_ram_used}M/${w_ram_total}M" 1
+  mon "DISK     " "${m_disk}" "${d_used_g:-0.00}G/${d_total_g:-0.00}G" 2
+  g_bot 0 "$W_MAIN"
+}
+
+render_screen() {
+# ==================== RENDER SATU FRAME ================================
+
+# --- box 1: banner + info sistem
+g_top 0 "$W_MAIN"
+
+# banner berlatar gradasi, lebar isi tetap 49 (15 + 22 + 12)
+inner_banner="              GEMILANG KINASIH STORE            "
+ui_prepare "$(( W_MAIN + 2 ))"
+banner=""
+for ((i=0; i<W_MAIN-2; i++)); do
+  banner+="${UI_GRAD_BG[$((i+1))]}${UI_INK}${UI_BOLD}${inner_banner:i:1}"
+done
+g_box 0 "$W_MAIN" "${banner}${UI_NC}"
+g_sep 0 "$W_MAIN"
+
+kv() {  # $1 label (9 char), $2 nilai, $3 indeks baris
+  row_ink "$3" 5
+  g_box 0 "$W_MAIN" "${UI_LABEL}$1${UI_NC}${UI_ACC}:${UI_NC} ${UI_TXT}${UI_BOLD}$2${UI_NC}"
+}
+kv "SYSTEM   " "${w_model}"      0
+kv "UPTIME   " "${w_uptime}"     1
+kv "IP VPS   " "${w_ip}"         2
+kv "ISP      " "${w_isp}"        3
+kv "DOMAIN   " "${w_domain}"     4
+g_bot 0 "$W_MAIN"
+
+# --- box 2: status layanan
+g_top 0 "$W_MAIN"
+row_ink 0 4; txt_p="${UI_TXT}"
+row_ink 1 4; txt_n="${UI_TXT}"
+row_ink 2 4; txt_w="${UI_TXT}"
+g_box_center 0 "$W_MAIN" "${txt_p}PROXY${UI_NC}${UI_MUTED}:${UI_NC} ${UI_OK}${w_haproxy}${UI_NC} ${UI_MUTED}│${UI_NC} ${txt_n}NGINX${UI_NC}${UI_MUTED}:${UI_NC} ${UI_OK}${w_nginx}${UI_NC} ${UI_MUTED}│${UI_NC} ${txt_w}SSHWS${UI_NC}${UI_MUTED}:${UI_NC} ${UI_OK}${w_sshws}${UI_NC} ${UI_MUTED}│${UI_NC} ${UI_OK}${UI_BOLD}${w_dropbear}${UI_NC}"
+g_bot 0 "$W_MAIN"
+
+render_monitor
+
+# --- box 3: jumlah akun (indent 7, lebar 44)
+g_top "$IND_ACC" "$W_ACC"
+row_ink 0 1
+g_box_center "$IND_ACC" "$W_ACC" "${UI_TXT}SSH${UI_MUTED}:${UI_NC}${UI_BOLD}${UI_OK}${w_ssh}${UI_NC} ${UI_TXT}VMESS${UI_MUTED}:${UI_NC}${UI_BOLD}${UI_OK}${w_vmess}${UI_NC} ${UI_TXT}VLESS${UI_MUTED}:${UI_NC}${UI_BOLD}${UI_OK}${w_vless}${UI_NC} ${UI_TXT}TROJAN${UI_MUTED}:${UI_NC}${UI_BOLD}${UI_OK}${w_trojan}${UI_NC} ${UI_TXT}TOTAL${UI_MUTED}:${UI_NC}${UI_BOLD}${UI_OK}${w_total}${UI_NC}"
+g_bot "$IND_ACC" "$W_ACC"
+
+# --- box 4: lisensi (indent 3, lebar 48)
+g_top "$IND_LIC" "$W_LIC"
+lic() {  # $1 label, $2 nilai, $3 keterangan, $4 warna ket, $5 indeks
+  row_ink "$5" 3
+  local lab val
+  # Lebar isi box lisensi 43; label 10 + ":" + spasi + nilai 13 + spasi = 26,
+  # sisa 17 untuk keterangan supaya kolomnya lurus.
+  printf -v lab '%-9s' "$1"
+  printf -v val '%-13s' "$2"
+  g_box "$IND_LIC" "$W_LIC" "${UI_TXT}${lab}${UI_NC} ${UI_MUTED}:${UI_NC} ${UI_BOLD}${UI_TXT}${val}${UI_NC}${4}$3${UI_NC}"
+}
+lic "VERSION SC" "${w_version}"  "last update" "${UI_MUTED}" 0
+lic "USERNAME  " "${w_username}" "${w_state}"   "${UI_OK}"    1
+lic "EXPIRED SC" "${w_expired}"  "${w_days} days" "${UI_WARN}" 2
+g_bot "$IND_LIC" "$W_LIC"
+
+# --- box 5: trafik
+g_top 0 "$W_MAIN"
+row_ink 0 4; t1="${UI_TXT}"
+row_ink 1 4; t2="${UI_TXT}"
+row_ink 2 4; t3="${UI_TXT}"
+g_box_center 0 "$W_MAIN" "${t1}TODAY${UI_NC} ${UI_BOLD}${t1}${w_today}${UI_NC}   ${t2}YDAY${UI_NC} ${UI_BOLD}${t2}${w_yesterday}${UI_NC}   ${t3}MONTH${UI_NC} ${UI_BOLD}${t3}${w_month}${UI_NC}"
+g_bot 0 "$W_MAIN"
+
+# --- footer
+g_rule_footer
+ui_prepare "$(( W_MAIN + 2 ))"
+printf '        %saccess all features %smenu %scommand%s\n' "${UI_WARN}" "${UI_OK}" "${UI_VAL}" "${UI_NC}"
+g_rule_footer
+}
+
+# ==================== MAIN =================================================
+ui_init
+[ "${COBA_REAL}" = "1" ] && load_real_data
+
+# cetak frame sekali ke layar NORMAL (masuk scrollback -> bisa di-scroll)
+print_final_frame() {
+  [ "${COBA_REAL}" = "1" ] && load_real_data
+  ui_init
+  render_screen
+  printf '\n %s[q]%s keluar   %s[m]%s menu   %s[Ctrl+C]%s keluar%s\n' \
+    "${UI_ACC}" "${UI_NC}" "${UI_ACC}" "${UI_NC}" "${UI_MUTED}" "${UI_NC}" "${UI_NC}"
+}
+
+if [[ -t 1 && -t 0 ]]; then
+  # ---------- TTY: alternate screen (layar diam) untuk realtime monitoring.
+  # Keluar dengan q / m / Ctrl+C -> kembali ke layar normal + cetak frame
+  # terakhir, sehingga isi welcome masuk scrollback dan bisa di-scroll bebas.
+  frame="$(render_screen)"
+  montop="$(printf '%s\n' "${frame}" | awk '/CPU      :/{print NR-1; exit}')"
+  total="$(printf '%s\n' "${frame}" | wc -l)"
+  rows="$(stty size </dev/tty 2>/dev/null | awk '{print $1}')"
+  [[ "${rows}" =~ ^[0-9]+$ ]] || rows=24
+  [[ -z "${montop}" ]] && montop=13
+
+  # Ctrl+C juga harus keluar dengan rapi (tanpa kursor ketinggalan)
+  trap 'printf "\033[?1049l%s" "${UI_NC}"; exit 130' INT TERM
+
+  printf '\033[?1049h\033[H\033[2J'
+  if (( rows >= total )); then
+    printf '%s' "${frame}"
+  else
+    render_screen
+  fi
+  while true; do
+    [ "${COBA_REAL}" = "1" ] && load_real_data
+    if (( rows >= total )); then
+      printf '\033[%d;1H' "${montop}"
+      render_monitor
+      printf '\033[%d;%dH' "${total}" 1
+      printf '\033[%d;1H\033[K %s[q]%s keluar  %s[m]%s menu%s' \
+        $(( total + 1 )) "${UI_ACC}" "${UI_NC}" "${UI_ACC}" "${UI_NC}" "${UI_NC}"
+    else
+      printf '\033[H\033[2J'
+      render_screen
+      printf '\n %s[q]%s keluar  %s[m]%s menu%s' \
+        "${UI_ACC}" "${UI_NC}" "${UI_ACC}" "${UI_NC}" "${UI_NC}"
+    fi
+    if ! read -r -s -n 1 -t 1 key; then
+      key="__tick__"
+    fi
+    case "${key}" in
+      q|Q)
+        # sama seperti Ctrl+C: keluar bersih tanpa mencetak ulang frame
+        printf '\033[?1049l%s' "${UI_NC}"
+        exit 0
+        ;;
+      m|M)
+        printf '\033[?1049l%s' "${UI_NC}"
+        clear
+        if [[ -x /usr/local/sbin/menu ]]; then
+          /usr/local/sbin/menu
+        elif command -v menu >/dev/null 2>&1; then
+          menu
+        else
+          echo "Menu tidak ditemukan (/usr/local/sbin/menu)."
+        fi
+        exit 0
+        ;;
+      '') ;;
+    esac
+  done
+else
+  # ---------- non-TTY (pipe/file): cetak sekali lalu selesai
+  print_final_frame
+fi

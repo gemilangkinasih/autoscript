@@ -1,0 +1,86 @@
+#!/bin/bash
+# ████████╗░█████╗░██╗░░██╗░█████╗░██╗░░░██╗██████╗░███╗░░██╗
+# ╚══██╔══╝██╔══██╗██║░██╔╝██╔══██╗██║░░░██║██╔══██╗████╗░██║
+# ░░░██║░░░██║░░██║█████═╝░██║░░██║╚██╗░██╔╝██████╔╝██╔██╗██║
+# ░░░██║░░░██║░░██║██╔═██╗░██║░░██║░╚████╔╝░██╔═══╝░██║╚████║
+# ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
+# ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
+
+# --- tema SC (kotak bergradasi) ---
+if [ -r /etc/sc-1forcr/tema.sh ]; then
+  . /etc/sc-1forcr/tema.sh
+fi
+
+action="$1"
+user="$2"
+
+if [ -z "$user" ]; then
+    exit 1
+fi
+
+function ssh(){
+    pkill -9 -u "$user" > /dev/null 2>&1
+    sleep 0.5
+    userdel -f -r "$user" > /dev/null 2>&1
+    sed -i "/^#&# $user /d" /etc/ssh/.ssh.db 2>/dev/null
+    sed -i "/^### $user /d" /etc/ssh/.ssh.db 2>/dev/null
+    rm -f /etc/kyt/limit/ssh/ip/"$user" > /dev/null 2>&1
+    rm -f /var/www/html/ssh-"$user".txt > /dev/null 2>&1
+    rm -f /var/www/html/ssh-Trial-"$user".txt > /dev/null 2>&1
+    systemctl restart ssh > /dev/null 2>&1
+    systemctl restart sshd > /dev/null 2>&1
+}
+
+function vmess(){
+    exp=$(grep -wE "^### $user" "/etc/xray/config.json" | cut -d ' ' -f 3 | sort | uniq)
+    sed -i "/^### $user $exp/,/^},{/d" /etc/xray/config.json
+    sed -i "/^#&# $user/d" /etc/vmess/.vmess.db
+    rm -rf /etc/vmess/"$user"
+    rm -f /etc/kyt/limit/vmess/ip/"$user"
+    rm -f /var/www/html/vmess-"$user".txt > /dev/null 2>&1
+    rm -rf /etc/limit/vmess/"$user" > /dev/null 2>&1
+    systemctl restart xray > /dev/null 2>&1
+}
+
+function vless(){
+    exp=$(grep -wE "^#& $user" "/etc/xray/config.json" | cut -d ' ' -f 3 | sort | uniq)
+    sed -i "/^#& $user $exp/,/^},{/d" /etc/xray/config.json
+    sed -i "/^#&# $user/d" /etc/vless/.vless.db
+    rm -rf /etc/vless/"$user"
+    rm -f /etc/kyt/limit/vless/ip/"$user"
+    rm -f /var/www/html/vless-"$user".txt > /dev/null 2>&1
+    rm -rf /etc/limit/vless/"$user" > /dev/null 2>&1
+    systemctl restart xray > /dev/null 2>&1
+}
+
+function trojan(){
+    exp=$(grep -wE "^#! $user" "/etc/xray/config.json" | cut -d ' ' -f 3 | sort | uniq)
+    sed -i "/^#! $user $exp/,/^},{/d" /etc/xray/config.json
+    sed -i "/^#&# $user/d" /etc/trojan/.trojan.db
+    rm -rf /etc/trojan/"$user"
+    rm -f /etc/kyt/limit/trojan/ip/"$user"
+    rm -f /var/www/html/trojan-"$user".txt > /dev/null 2>&1
+    rm -rf /etc/limit/trojan/"$user" > /dev/null 2>&1
+    systemctl restart xray > /dev/null 2>&1
+}
+
+function ssws(){
+    exp=$(grep -wE "^##@ $user" "/etc/xray/config.json" | cut -d ' ' -f 3 | sort | uniq)
+    sed -i "/^##@ $user $exp/,/^},{/d" /etc/shadowsocks/.shadowsocks.db
+    sed -i "/^##@ $user $exp/,/^},{/d" /etc/xray/config.json
+    rm -f /etc/shadowsocks/quota-asli/"$user"
+    rm -f /etc/shadowsocks/quota-hasil/"$user"
+    rm -f /etc/shadowsocks/limit/"$user"
+}
+
+if [ "$action" = "vmess" ]; then
+    vmess
+elif [ "$action" = "vless" ]; then
+    vless
+elif [ "$action" = "trojan" ]; then
+    trojan
+elif [ "$action" = "ssh" ]; then
+    ssh
+elif [ "$action" = "ssws" ]; then
+    ssws
+fi

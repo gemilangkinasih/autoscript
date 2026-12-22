@@ -1,0 +1,204 @@
+#!/bin/bash
+# ████████╗░█████╗░██╗░░██╗░█████╗░██╗░░░██╗██████╗░███╗░░██╗
+# ╚══██╔══╝██╔══██╗██║░██╔╝██╔══██╗██║░░░██║██╔══██╗████╗░██║
+# ░░░██║░░░██║░░██║█████═╝░██║░░██║╚██╗░██╔╝██████╔╝██╔██╗██║
+# ░░░██║░░░██║░░██║██╔═██╗░██║░░██║░╚████╔╝░██╔═══╝░██║╚████║
+# ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
+# ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
+
+# --- tema SC (kotak bergradasi) ---
+if [ -r /etc/sc-1forcr/tema.sh ]; then
+  . /etc/sc-1forcr/tema.sh
+fi
+
+clear
+
+res1() {
+    systemctl daemon-reload
+    echo -e "[ \033[32mInfo\033[0m ] Daemon Service Reloaded"
+    echo -e "Back to menu for 3 second"
+    sleep 3
+    reset
+}
+
+res2() {
+    systemctl restart nginx
+    echo -e "[ \033[32mInfo\033[0m ] Nginx Service Restarted"
+    echo -e "Back to menu for 3 second"
+    sleep 3
+    reset
+}
+
+res3() {
+    systemctl restart xray
+    echo -e "[ \033[32mInfo\033[0m ] Xray Service Restarted"
+    echo -e "Back to menu for 3 second"
+    sleep 3
+    reset
+}
+
+res4() {
+    systemctl restart rc-local
+    echo -e "[ \033[32mInfo\033[0m ] RC-Local Service Restarted"
+    echo -e "Back to menu for 3 second"
+    sleep 3
+    reset
+}
+
+res5() {
+    systemctl restart dropbear
+    echo -e "[ \033[32mInfo\033[0m ] Dropbear Service Restarted"
+    echo -e "Back to menu for 3 second"
+    sleep 3
+    reset
+}
+
+res6() {
+    systemctl restart ws
+    echo -e "[ \033[32mInfo\033[0m ] WS Service Restarted"
+    echo -e "Back to menu for 3 second"
+    sleep 3
+    reset
+}
+
+res7() {
+    systemctl restart openvpn
+    echo -e "[ \033[32mInfo\033[0m ] OpenVPN Service Restarted"
+    echo -e "Back to menu for 3 second"
+    sleep 3
+    reset
+}
+
+res8() {
+    systemctl restart cron
+    echo -e "[ \033[32mInfo\033[0m ] Cron Service Restarted"
+    echo -e "Back to menu for 3 second"
+    sleep 3
+    reset
+}
+
+res9() {
+    systemctl restart haproxy
+    echo -e "[ \033[32mInfo\033[0m ] HAProxy Service Restarted"
+    echo -e "Back to menu for 3 second"
+    sleep 3
+    reset
+}
+
+res10() {
+    systemctl restart netfilter-persistent
+    echo -e "[ \033[32mInfo\033[0m ] Netfilter-Persistent Service Restarted"
+    echo -e "Back to menu for 3 second"
+    sleep 3
+    reset
+}
+
+res11() {
+    systemctl restart udp-mini-1
+    systemctl restart udp-mini-2
+    systemctl restart udp-mini-3
+    echo -e "[ \033[32mInfo\033[0m ] BadVPN Services Restarted"
+    echo -e "Back to menu for 3 second"
+    sleep 3
+    reset
+}
+
+res12() {
+    systemctl restart udp-custom
+    echo -e "[ \033[32mInfo\033[0m ] Udp-Custom Services Restarted"
+    echo -e "Back to menu for 3 second"
+    sleep 3
+    reset
+}
+
+res13() {
+    systemctl daemon-reload
+    echo -e "[ \033[32mInfo\033[0m ] Daemon Service Reloaded"
+
+    systemctl restart nginx
+    echo -e "[ \033[32mInfo\033[0m ] Nginx Service Restarted"
+
+    systemctl restart xray
+    echo -e "[ \033[32mInfo\033[0m ] Xray Service Restarted"
+
+    systemctl restart rc-local
+    echo -e "[ \033[32mInfo\033[0m ] RC-Local Service Restarted"
+
+    systemctl restart dropbear
+    echo -e "[ \033[32mInfo\033[0m ] Dropbear Service Restarted"
+
+    systemctl restart ws
+    echo -e "[ \033[32mInfo\033[0m ] WS Service Restarted"
+
+    systemctl restart openvpn
+    echo -e "[ \033[32mInfo\033[0m ] OpenVPN Service Restarted"
+
+    systemctl restart cron
+    echo -e "[ \033[32mInfo\033[0m ] Cron Service Restarted"
+
+    systemctl restart haproxy
+    echo -e "[ \033[32mInfo\033[0m ] HAProxy Service Restarted"
+
+    systemctl restart netfilter-persistent
+    echo -e "[ \033[32mInfo\033[0m ] Netfilter-Persistent Service Restarted"
+
+    echo -e "Back to menu for 3 second"
+    sleep 3
+    reset
+}
+clear
+if type sc_banner >/dev/null 2>&1; then sc_banner "MENU RESTART ALL SERVICE SERVER"; fi
+echo -e ""
+if type sc_line >/dev/null 2>&1; then
+  sc_menu_open
+  sc_line 01 "Restart Service System Daemon"
+  sc_line 02 "Restart Service Nginx"
+  sc_line 03 "Restart Service Xray"
+  sc_line 04 "Restart Service RC-Local"
+  sc_line 05 "Restart Service Dropbear"
+  sc_line 06 "Restart Service WS"
+  sc_line 07 "Restart Service OpenVPN"
+  sc_line 08 "Restart Service Cron"
+  sc_line 09 "Restart Service HAProxy"
+  sc_line 10 "Restart Service Netfilter-Persistent"
+  sc_line 11 "Restart Service BadVPN"
+  sc_line 12 "Restart Service UDP-Custom"
+  sc_line 13 "Restart Service All"
+  sc_menu_close
+else
+  echo "  [01] Restart Service System Daemon"
+  echo "  [02] Restart Service Nginx"
+  echo "  [03] Restart Service Xray"
+  echo "  [04] Restart Service RC-Local"
+  echo "  [05] Restart Service Dropbear"
+  echo "  [06] Restart Service WS"
+  echo "  [07] Restart Service OpenVPN"
+  echo "  [08] Restart Service Cron"
+  echo "  [09] Restart Service HAProxy"
+  echo "  [10] Restart Service Netfilter-Persistent"
+  echo "  [11] Restart Service BadVPN"
+  echo "  [12] Restart Service UDP-Custom"
+  echo "  [13] Restart Service All"
+fi
+echo -e ""
+if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e ""
+read -p "Select From Options ➤ " opt
+case $opt in
+1) clear ; res1 ; ;;
+2) clear ; res2 ; ;;
+3) clear ; res3 ; ;;
+4) clear ; res4 ; ;;
+5) clear ; res5 ; ;;
+6) clear ; res6 ; ;;
+7) clear ; res7 ; ;;
+8) clear ; res8 ; ;;
+9) clear ; res9 ; ;;
+10) clear ; res10 ; ;;
+11) clear ; res11 ; ;;
+12) clear ; res12 ; ;;
+13) clear ; res13 ; ;;
+0) clear ; menu ; exit ;;
+x) exit ;;
+*) echo "Pilihan anda tidak tersedia! " ; sleep 1 ; reset ;;
+esac

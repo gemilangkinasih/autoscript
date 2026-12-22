@@ -1,0 +1,58 @@
+#!/bin/bash
+# ████████╗░█████╗░██╗░░██╗░███████╗██╗░░░██╗██████╗░███╗░░██╗
+# ╚══██╔══╝██╔══██╗██║░██╔╝██╔════╝██║░░░██║██╔══██╗████╗░██║
+# ░░░██║░░░██║░░██║█████═╝░█████╗░░██║░░░██║██████╔╝██╔██╗██║
+# ░░░██║░░░██║░░██║██╔═██╗░██╔══╝░░██║░░░██║██╔═══╝░██║╚████║
+# ░░░██║░░░╚█████╔╝██║░╚██╗███████╗╚██████╔╝██║░░░░░██║░╚███║
+# ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝╚══════╝░╚═════╝░╚═╝░░░░░╚═╝░░╚══╝
+# ============================================================================
+#  memberssh — LIST MEMBER SSH & OPENVPN
+#  Tampilan kotak bergradasi, kolom lurus (pakai tabel tema SC).
+# ============================================================================
+
+if [ -r /etc/sc-1forcr/tema.sh ]; then
+  . /etc/sc-1forcr/tema.sh
+fi
+
+ui_init
+clear
+
+sc_banner "LIST MEMBER SSH & OPENVPN"
+sc_menu_open
+sc_tbl_head "USERNAME" "EXP DATE" "STATUS"
+
+# data: semua user SSH (UID >= 1000, bukan nobody)
+JUMLAH=0
+while IFS=: read -r _u _p _uid _rest; do
+  [ "$_uid" -ge 1000 ] 2>/dev/null || continue
+  [ "$_u" = "nobody" ] && continue
+  JUMLAH=$((JUMLAH + 1))
+  exp="$(chage -l "$_u" 2>/dev/null | grep 'Account expires' | awk -F': ' '{print $2}')"
+  exp_fmt="$(date -d "$exp" +%Y-%m-%d 2>/dev/null)"
+  [ -z "$exp_fmt" ] && exp_fmt="-"
+  st="$(passwd -S "$_u" 2>/dev/null | awk '{print $2}')"
+  if [ "$st" = "L" ]; then
+    stxt="LOCKED"; scol="$UI_BAD"
+  else
+    stxt="UNLOCKED"; scol="$UI_OK"
+  fi
+  # warna merah kalau sudah/tarik expired
+  exp_ts="$(date -d "$exp" +%s 2>/dev/null || echo 0)"
+  now_ts="$(date +%s)"
+  days=$(( (exp_ts - now_ts) / 86400 ))
+  if [ "$exp_ts" -gt 0 ] 2>/dev/null && [ "$days" -le 0 ]; then
+    scol="$UI_BAD"
+  fi
+  sc_tbl_row "$_u" "$exp_fmt" "$stxt" "$scol"
+done < /etc/passwd
+sc_menu_close
+
+printf '\n'
+sc_menu_open
+g_box 0 "$SC_W" "${UI_LABEL}TOTAL MEMBER SSH & OPENVPN${UI_NC}${UI_MUTED} : ${UI_NC}${UI_VAL}${JUMLAH} user${UI_NC}"
+sc_menu_close
+
+printf '\n'
+read -n 1 -s -r -p " Press any key to back"
+echo
+m-sshws

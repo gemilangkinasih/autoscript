@@ -1,0 +1,74 @@
+#!/bin/bash
+# ████████╗░█████╗░██╗░░██╗░███████╗██╗░░░██╗██████╗░███╗░░██╗
+# ╚══██╔══╝██╔══██╗██║░██╔╝██╔════╝██║░░░██║██╔══██╗████╗░██║
+# ░░░██║░░░██║░░██║█████═╝░█████╗░░██║░░░██║██████╔╝██╔██╗██║
+# ░░░██║░░░██║░░██║██╔═██╗░██╔══╝░░██║░░░██║██╔═══╝░██║╚████║
+# ░░░██║░░░╚█████╔╝██║░╚██╗███████╗╚██████╔╝██║░░░░░██║░╚███║
+# ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝╚══════╝░╚═════╝░╚═╝░░░░░╚═╝░░╚══╝
+# ============================================================================
+#  membervless — LIST MEMBER V2RAY VLESS
+#  Tampilan kotak bergradasi, kolom lurus.
+# ============================================================================
+
+if [ -r /etc/sc-1forcr/tema.sh ]; then
+  . /etc/sc-1forcr/tema.sh
+fi
+
+MARK="#&"
+
+ui_init
+clear
+
+NUMBER_OF_CLIENTS=$(grep -c -E "^#& " "/etc/xray/config.json" 2>/dev/null)
+if [ "${NUMBER_OF_CLIENTS}" = "0" ]; then
+  sc_banner "LIST MEMBER V2RAY VLESS"
+  sc_menu_open
+  g_box 0 "$SC_W" "${UI_MUTED}You Don't Have a Vless Account!${UI_NC}"
+  sc_menu_close
+  echo
+  read -n 1 -s -r -p " Press any key to back"
+  echo
+  m-vless
+  exit 0
+fi
+
+sc_banner "LIST MEMBER V2RAY VLESS"
+sc_menu_open
+sc_tbl_head "USERNAME" "EXP DATE" "STATUS"
+
+declare -A user_map user_status
+while read -r line; do
+  user="$(echo "$line" | cut -d ' ' -f 2)"
+  exp="$(echo "$line" | cut -d ' ' -f 3)"
+  status="$(grep -w "^#& $user" -A 1 "/etc/xray/config.json" 2>/dev/null | grep -o "LOCKED" | head -1)"
+  [ -z "$status" ] && status="UNLOCKED"
+  user_map["$user"]="$exp"
+  user_status["$user"]="$status"
+done < <(grep -E "^#& " "/etc/xray/config.json" | sort | uniq)
+
+current_ts=$(date +%s)
+for user in $(printf '%s\n' "${!user_map[@]}" | sort); do
+  exp="${user_map[$user]}"
+  status="${user_status[$user]}"
+  exp_ts=$(date -d "$exp" +%s 2>/dev/null || echo 0)
+  days=$(( (exp_ts - current_ts) / 86400 ))
+  if [ "$status" = "LOCKED" ]; then
+    scol="$UI_BAD"
+  elif [ "$exp_ts" -gt 0 ] 2>/dev/null && [ "$days" -le 1 ]; then
+    scol="$UI_BAD"
+  else
+    scol="$UI_VAL"
+  fi
+  sc_tbl_row "$user" "$exp" "$status" "$scol"
+done
+sc_menu_close
+
+printf '\n'
+sc_menu_open
+g_box 0 "$SC_W" "${UI_LABEL}TOTAL MEMBER VLESS${UI_NC}${UI_MUTED} : ${UI_NC}${UI_VAL}${#user_map[@]} user${UI_NC}"
+sc_menu_close
+
+printf '\n'
+read -n 1 -s -r -p " Press Any Key To Back"
+echo
+m-vless

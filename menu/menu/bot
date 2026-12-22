@@ -1,0 +1,52 @@
+#!/bin/bash
+# ████████╗░█████╗░██╗░░██╗░█████╗░██╗░░░██╗██████╗░███╗░░██╗
+# ╚══██╔══╝██╔══██╗██║░██╔╝██╔══██╗██║░░░██║██╔══██╗████╗░██║
+# ░░░██║░░░██║░░██║█████═╝░██║░░██║╚██╗░██╔╝██████╔╝██╔██╗██║
+# ░░░██║░░░██║░░██║██╔═██╗░██║░░██║░╚████╔╝░██╔═══╝░██║╚████║
+# ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
+# ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
+
+# --- tema SC (kotak bergradasi) ---
+if [ -r /etc/sc-1forcr/tema.sh ]; then
+  . /etc/sc-1forcr/tema.sh
+fi
+
+RED="\033[31m"
+YELLOW="\033[33m"
+NC='\e[0m'
+YELL='\033[0;33m'
+BRED='\033[1;31m'
+GREEN='\033[0;32m'
+ORANGE='\033[33m'
+BGWHITE='\e[0;100;37m'
+UPDATE="https://abc.xcodehoster.com/"
+BOT="https://abc.xcodehoster.com/"
+
+clear
+if type sc_banner >/dev/null 2>&1; then sc_banner "MENU SETTING NOTIFIKASI TELEGRAM BOT"; fi
+echo -e ""
+if type sc_line >/dev/null 2>&1; then
+  sc_menu_open
+  sc_line 01 "Add Bot Notifikasi"
+  sc_line 02 "Delete Bot Notifikasi"
+  sc_menu_close
+else
+  echo "  [01] Add Bot Notifikasi"
+  echo "  [02] Delete Bot Notifikasi"
+fi
+echo -e ""
+if type sc_hr >/dev/null 2>&1; then sc_hr; fi
+echo -e ""
+read -p "Select From Options ➤ " menu
+
+case $menu in
+1) clear ;
+    add-bot-notif
+    ;;
+2) clear ;
+    del-bot-notif
+    ;;
+0) clear ; menu ; exit ;;
+x) exit ;;
+*) echo "Pilihan anda tidak tersedia! " ; sleep 1 ; bot ;;
+esac
