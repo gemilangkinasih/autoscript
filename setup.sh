@@ -185,11 +185,17 @@ g_sep() {
 }
 # potong teks supaya lebar tampak tidak melebihi max (ANSI-aware)
 ui_crop() {  # $1 teks, $2 max -> UI_OUT
-  local LC_ALL=C s="$1" max="$2"
+  local max="$2" s="$1"
   ui_width "$s"
   if (( UI_W <= max )); then UI_OUT="$s"; return 0; fi
   s="$(printf '%s' "$s" | sed 's/\x1b\[[0-9;]*m//g')"
-  (( max > 2 )) && UI_OUT="${s:0:max-2}.." || UI_OUT="${s:0:max}"
+  # potong per KARAKTER (bukan byte) supaya karakter UTF-8 seperti ─ aman
+  local LC_ALL=C.UTF-8
+  if (( ${#s} > max )); then
+    if (( max > 2 )); then UI_OUT="${s:0:max-2}.."; else UI_OUT="${s:0:max}"; fi
+  else
+    UI_OUT="$s"
+  fi
 }
 
 g_box() {
@@ -356,8 +362,13 @@ log_fail() {
 
 # perintah yang outputnya dicatat ke log sekaligus tampil
 run_log() {  # $1.. = perintah
+  local _rc _etrapped
+  _etrapped="$(trap -p ERR)"
+  trap - ERR
   "$@" 2>&1 | tee -a "${SETUP_LOG}"
-  return "${PIPESTATUS[0]}"
+  _rc=${PIPESTATUS[0]}
+  [ -n "${_etrapped}" ] && eval "${_etrapped}"
+  return "${_rc}"
 }
 
 # jalankan satu langkah: output tetap tampil DAN tercatat ke log
@@ -402,16 +413,26 @@ log_show_error() {
   g_box " ${UI_BAD}${UI_BOLD}✗ ${name:-${STEP_NAME}} gagal${UI_NC}"
   g_sep
   local _n=0 _body
+  # bersihkan: kode warna, penanda langkah, dan baris dekoratif dari skrip
+  # lain (mis. garis ───── dari bbr.sh yang lebarnya beda -> bikin kotak
+  # tidak lurus). Spasi depan/belakang juga dirapikan.
   _body="$(tail -n +"${STEP_START}" "${SETUP_LOG}" 2>/dev/null \
-    | sed 's/\x1b\[[0-9;]*m//g' \
-    | grep -v -e '^=====' -e '^\[GAGAL\]' \
+    | sed -e 's/\x1b\[[0-9;]*m//g' \
+          -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
+    | grep -v -e '^$' \
+            -e '^=====' -e '^\[GAGAL\]' -e '^\[OK\]' \
+            -e '^[▸✓✗]' \
     | tail -n "${tail_lines}")"
   if [[ -n "${_body//[[:space:]]/}" ]]; then
     while IFS= read -r l; do
       [[ -z "${l//[[:space:]]/}" ]] && continue
-      l="${l%"${l##*[![:space:]]}"}"
-      (( ${#l} > 45 )) && l="${l:0:43}.."
-      g_box " ${UI_MUTED}${l}${UI_NC}"
+      # buang garis dekoratif dari skrip lain (────, ====, ----, dll)
+      case "${l}" in
+        *[!─=*~._-]*) ;;   # ada karakter lain -> tampilkan
+        *) continue ;;      # hanya simbol dekoratif -> lewati
+      esac
+      ui_crop "${l}" 45
+      g_box " ${UI_MUTED}${UI_OUT}${UI_NC}"
       (( ++_n >= tail_lines )) && break
     done <<< "${_body}"
   else
@@ -444,8 +465,10 @@ function secs_to_human() {
 # ringkasan hasil: berapa langkah sukses/gagal (dibaca dari log)
 function install_summary() {
   local from="${RUN_START:-1}" total=0 bad=0 ok=0
-  total="$(tail -n +"${from}" "${SETUP_LOG}" 2>/dev/null | grep -c '^===== \[')"
-  bad="$(tail -n +"${from}" "${SETUP_LOG}" 2>/dev/null | grep -c '^\[GAGAL\]')"
+  # grep -c mengembalikan exit 1 kalau 0 baris -> jangan sampai trap ERR ikut
+  # mencatatnya sebagai kegagalan langkah
+  total="$( { tail -n +"${from}" "${SETUP_LOG}" 2>/dev/null | grep -c '^===== \['; } || true )"
+  bad="$( { tail -n +"${from}" "${SETUP_LOG}" 2>/dev/null | grep -c '^\[GAGAL\]'; } || true )"
   ok=$(( total - bad ))
   (( ok < 0 )) && ok=0
   printf '%s langkah, %s ok, %s gagal' "${total}" "${ok}" "${bad}"
@@ -476,12 +499,10 @@ function print_success() {
 # tidak dibuang
 spin() {  # $1 teks, $2 detik, $3.. perintah
   local text="$1"; shift 2
-  local rc
   printf ' %s⠿%s %s%s%s\n' "${UI_ACC}" "${UI_NC}" "${UI_MUTED}" "${text}" "${UI_NC}"
+  # kembalikan exit code ke pemanggil; pemanggil boleh '|| true' untuk
+  # perintah opsional (chronyd sering gagal bila NTP tidak terjangkau)
   run_log "$@"
-  rc=$?                     # simpan dulu: (($? )) menimpa nilai $?
-  (( rc != 0 )) && log_fail "$* (exit ${rc})"
-  return 0
 }
 
 function prepare_system() {
