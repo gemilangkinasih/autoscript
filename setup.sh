@@ -183,9 +183,20 @@ g_sep() {
   out+="${UI_GRAD[W+1]}┤${UI_NC}"
   printf '%s\n' "${out}"
 }
+# potong teks supaya lebar tampak tidak melebihi max (ANSI-aware)
+ui_crop() {  # $1 teks, $2 max -> UI_OUT
+  local LC_ALL=C s="$1" max="$2"
+  ui_width "$s"
+  if (( UI_W <= max )); then UI_OUT="$s"; return 0; fi
+  s="$(printf '%s' "$s" | sed 's/\x1b\[[0-9;]*m//g')"
+  (( max > 2 )) && UI_OUT="${s:0:max-2}.." || UI_OUT="${s:0:max}"
+}
+
 g_box() {
-  local content="${1# }" pad
+  local content ui_prepare_dummy pad
   ui_prepare "$(( W + 2 ))"
+  ui_crop "${1# }" $(( W - 2 ))
+  content="${UI_OUT}"
   ui_width " ${content} "
   pad=$(( W - UI_W ))
   (( pad < 0 )) && pad=0
@@ -193,8 +204,10 @@ g_box() {
   printf ' %s│%s %s %s%s│%s\n' "${UI_GRAD[0]}" "${UI_NC}" "${content}" "${UI_TMP}" "${UI_GRAD[W+1]}" "${UI_NC}"
 }
 g_box_center() {
-  local content="${1# }" left right
+  local content left right
   ui_prepare "$(( W + 2 ))"
+  ui_crop "${1# }" $(( W - 2 ))
+  content="${UI_OUT}"
   ui_width " ${content} "
   left=$(( (W - UI_W) / 2 ))
   (( left < 0 )) && left=0
@@ -204,6 +217,16 @@ g_box_center() {
   ui_pad "${right}"; local rpad="${UI_TMP}"
   printf ' %s│%s%s %s %s%s│%s\n' "${UI_GRAD[0]}" "${UI_NC}" "${lpad}" "${content}" "${rpad}" "${UI_GRAD[W+1]}" "${UI_NC}"
 }
+# baris "LABEL : nilai" rata kolom; $1 label, $2 nilai, $3 lebar label,
+# $4 indeks row_ink (opsional), $5 total row_ink (opsional)
+kv_box() {
+  local lab
+  local w="${3:-9}"
+  printf -v lab "%-${w}s" "$1"
+  if [[ -n "${4:-}" ]]; then row_ink "$4" "${5:-1}"; fi
+  g_box " ${UI_LABEL}${lab}${UI_NC}${UI_MUTED}:${UI_NC} ${UI_TXT}${2}${UI_NC}"
+}
+
 row_ink() {
   local idx="$1" total="$2" pos r g b
   (( total < 2 )) && total=2
@@ -215,11 +238,12 @@ row_ink() {
   ui_color_to UI_TXT "${r}" "${g}" "${b}"
 }
 g_rule_footer() {
+  # garis 51 kolom: spasi + 49 ─ + spasi (sejajar bingkai kotak W=48)
   local i out
   ui_prepare "$(( W + 2 ))"
-  out=" "
-  for ((i=1; i<=W; i++)); do out+="${UI_GRAD[i]}─"; done
-  out+=" "
+  out=" ${UI_GRAD[0]}─"
+  for ((i=2; i<=W+1; i++)); do out+="${UI_GRAD[i]}─"; done
+  out+=" ${UI_NC}"
   printf '%s\n' "${out}"
 }
 ui_init
@@ -304,6 +328,26 @@ log_open() {
   STEP_START=$(( $(wc -l < "${SETUP_LOG}" 2>/dev/null || echo 0) + 1 ))
 }
 
+# tulis kepala log: waktu, host, OS, kernel, arsitektur, IP, domain
+log_header() {
+  # rotasi: log run sebelumnya disimpan sebagai install.log.1
+  [ -s "${SETUP_LOG}" ] && mv -f "${SETUP_LOG}" "${SETUP_LOG}.1" 2>/dev/null
+  : > "${SETUP_LOG}"
+  {
+    printf '========== AUTOSCRIPT INSTALL LOG ==========\n'
+    printf 'Start    : %s\n' "$(date '+%F %T %Z')"
+    printf 'Host     : %s\n' "$(hostname 2>/dev/null || echo '-')"
+    printf 'OS       : %s\n' "${OS_Name:-$(grep -w PRETTY_NAME /etc/os-release 2>/dev/null | head -1 | cut -d= -f2- | tr -d '"')}"
+    printf 'Kernel   : %s\n' "${Kernel:-$(uname -r)}"
+    printf 'Arch     : %s\n' "${Arch:-$(uname -m)}"
+    printf 'IP       : %s\n' "${IP:-$(curl -sS ipv4.icanhazip.com 2>/dev/null)}"
+    printf 'Domain   : %s\n' "${domain:-$(cat /etc/xray/domain 2>/dev/null)}"
+    printf 'Timezone : Asia/Jakarta\n'
+    printf '============================================\n'
+  } >> "${SETUP_LOG}"
+  RUN_START=$(( $(wc -l < "${SETUP_LOG}" 2>/dev/null || echo 0) + 1 ))
+}
+
 log_fail() {
   [[ "${STEP_FAILED}" == "1" ]] && return 0
   STEP_FAILED=1
@@ -324,11 +368,20 @@ run_step() {  # $1 = nama, $2 = fungsi, sisa = argumen
   STEP_FAILED=0
   STEP_START=$(( $(wc -l < "${SETUP_LOG}" 2>/dev/null || echo 0) + 1 ))
   LOG_PIPE=1 "$fn" "$@" 2>&1 | tee -a "${SETUP_LOG}"
-  local rc=${PIPESTATUS[0]}
-  if (( rc != 0 )) || [[ "${STEP_FAILED}" == "1" ]]; then
-    STEP_FAILED=1
+  local rc=${PIPESTATUS[0]} bad=0
+  # catatan: fungsi berjalan di subshell (karena pipe), jadi STEP_FAILED di
+  # dalamnya tidak terbaca di sini -> status gagal dibaca dari log langkah ini.
+  if tail -n +"${STEP_START}" "${SETUP_LOG}" 2>/dev/null | grep -q '^\[GAGAL\]'; then
+    bad=1
+  elif (( rc != 0 )); then
+    bad=1
     printf '[GAGAL] %s (exit %s)\n' "${name}" "${rc}" >> "${SETUP_LOG}"
+  fi
+  if (( bad )); then
+    STEP_FAILED=1
     log_show_error 25 "${name}"
+  else
+    printf '[OK] %s\n' "${STEP_NAME}" >> "${SETUP_LOG}"
   fi
   return 0
 }
@@ -383,8 +436,19 @@ log_show_error() {
 set -o errtrace
 trap 'sc_err=$?; if (( sc_err != 0 )); then printf " %s✗%s %s%s%s (baris %s, exit %s)\n" "${UI_BAD}" "${UI_NC}" "${UI_MUTED}" "${BASH_COMMAND}" "${UI_NC}" "${LINENO}" "${sc_err}" >&2; log_fail "${BASH_COMMAND} (baris ${LINENO}, exit ${sc_err})"; fi' ERR
 
+# durasi saja (tanpa label) -> dipakai di kotak finish_install
 function secs_to_human() {
-echo "Installation time : $((${1} / 3600)) hours $(((${1} / 60) % 60)) minute's $((${1} % 60)) seconds"
+  printf '%s hours %s minute(s) %s seconds' "$(( ${1} / 3600 ))" "$(( (${1} / 60) % 60 ))" "$(( ${1} % 60 ))"
+}
+
+# ringkasan hasil: berapa langkah sukses/gagal (dibaca dari log)
+function install_summary() {
+  local from="${RUN_START:-1}" total=0 bad=0 ok=0
+  total="$(tail -n +"${from}" "${SETUP_LOG}" 2>/dev/null | grep -c '^===== \[')"
+  bad="$(tail -n +"${from}" "${SETUP_LOG}" 2>/dev/null | grep -c '^\[GAGAL\]')"
+  ok=$(( total - bad ))
+  (( ok < 0 )) && ok=0
+  printf '%s langkah, %s ok, %s gagal' "${total}" "${ok}" "${bad}"
 }
 
 function print_install() {
@@ -446,14 +510,11 @@ echo iptables-persistent iptables-persistent/autosave_v4 boolean true | debconf-
 echo iptables-persistent iptables-persistent/autosave_v6 boolean true | debconf-set-selections
 ui_prepare "$(( 48 + 2 ))"
 g_top "SYSTEM"
-row_ink 0 4
-g_box " ${UI_LABEL}OS      ${UI_NC}${UI_MUTED}:${UI_NC} ${UI_TXT}${OS_Name}${UI_NC}"
-row_ink 1 4
-g_box " ${UI_LABEL}Kernel  ${UI_NC}${UI_MUTED}:${UI_NC} ${UI_TXT}${Kernel}  ${UI_MUTED}//${UI_NC}  ${UI_LABEL}Arch ${UI_NC}${UI_MUTED}:${UI_NC} ${UI_TXT}${Arch}${UI_NC}"
-row_ink 2 4
-g_box " ${UI_LABEL}IP      ${UI_NC}${UI_MUTED}:${UI_NC} ${UI_TXT}${IP}${UI_NC}"
-row_ink 3 4
-g_box " ${UI_LABEL}Timezone${UI_NC}${UI_MUTED}:${UI_NC} ${UI_TXT}Asia/Jakarta${UI_NC}"
+kv_box "OS"       "${OS_Name}"     9 0 5
+kv_box "Kernel"   "${Kernel}"      9 1 5
+kv_box "Arch"     "${Arch}"        9 2 5
+kv_box "IP"       "${IP}"          9 3 5
+kv_box "Timezone" "Asia/Jakarta"   9 4 5
 g_bot
 printf '\n'
 print_success "Create Direktori Xray"
@@ -793,12 +854,15 @@ print_install "Install Xray"
 domainSock_dir="/run/xray";! [ -d $domainSock_dir ] && mkdir  $domainSock_dir
 chown www-data:www-data $domainSock_dir
 latest_version="$(curl -s https://api.github.com/repos/XTLS/Xray-core/releases | grep tag_name | sed -E 's/.*"v(.*)".*/\1/' | head -n 1)"
-bash -c "$(curl -L https://github.com/XTLS/Xray-install/raw/main/install-release.sh)" @ install -u www-data --version $latest_version
+# install-release.sh terbaru tidak menerima "-u <user>" (user xray dibuat sendiri)
+if ! bash -c "$(curl -L https://github.com/XTLS/Xray-install/raw/main/install-release.sh)" @ install --version "$latest_version"; then
+  echo "[WARN] install-release.sh gagal, lanjut pakai binary dari repo"
+fi
 wget -O /etc/xray/config.json "${REPO}config/config.json"
-systemctl stop xray
+systemctl stop xray 2>/dev/null || true
 wget -O /usr/local/bin/xray "${REPO}files/xray"
 chmod +x /usr/local/bin/xray
-systemctl restart xray
+systemctl restart xray 2>/dev/null || true
 wget -O /etc/systemd/system/runn.service "${REPO}files/runn.service"
 print_success "Install Xray"
 
@@ -936,13 +1000,16 @@ print_success "Install SSHD"
 function install_dropbear() {
 print_install "Install Dropbear"
 apt-get install dropbear -y
+# banner diperlukan dropbear (-b /etc/kyt.txt); dulu baru dibuat di install_swap
+wget -O /etc/kyt.txt "${REPO}files/issue.net"
+chmod 644 /etc/kyt.txt
 wget -O /etc/default/dropbear "${REPO}config/dropbear.conf"
 chmod +x /etc/default/dropbear
 wget -O /usr/sbin/dropbear "${REPO}files/dropbear"
 chmod +x /usr/sbin/dropbear
-/etc/init.d/dropbear restart
-/etc/init.d/dropbear status
-print_success "Install Dropbear" 
+/etc/init.d/dropbear restart || true
+/etc/init.d/dropbear status || true
+print_success "Install Dropbear"
 }
 
 function install_vnstat() {
@@ -955,9 +1022,17 @@ tar zxvf vnstat-2.6.tar.gz
 cd vnstat-2.6
 ./configure --prefix=/usr --sysconfdir=/etc && make && make install
 cd
-vnstat -u -i $NET
-sed -i 's/Interface "'""eth0""'"/Interface "'""$NET""'"/g' /etc/vnstat.conf
-chown vnstat:vnstat /var/lib/vnstat -R
+# NET sebelumnya tidak pernah diisi -> kosong
+NET="$(ip -4 route show default 2>/dev/null | awk '/^default/ {for (i=1;i<=NF;i++) if ($i=="dev") {print $(i+1); exit}}')"
+[ -z "$NET" ] && NET="eth0"
+# vnstat 2.x tidak punya opsi -u; pakai --initdb bila tersedia
+if vnstat --help 2>&1 | grep -q -- '--initdb'; then
+  vnstat --initdb 2>/dev/null || true
+elif command -v vnstatd >/dev/null 2>&1; then
+  vnstatd --initdb 2>/dev/null || true
+fi
+sed -i "s|Interface \"eth0\"|Interface \"${NET}\"|g" /etc/vnstat.conf
+chown vnstat:vnstat /var/lib/vnstat -R || true
 systemctl enable vnstat
 /etc/init.d/vnstat restart
 /etc/init.d/vnstat status
@@ -1003,7 +1078,7 @@ logfile ~/.msmtp.log
 EOF
 chown -R www-data:www-data /etc/msmtprc
 wget -O /etc/ipserver "${REPO}files/ipserver"
-chmdo +x /etc/ipserver
+chmod +x /etc/ipserver
 bash /etc/ipserver
 print_success "Install Backup Server" 
 }
@@ -1022,14 +1097,15 @@ chmod 0600 /swapfile
 swapon /swapfile
 sed -i '$ i\/swapfile swap swap defaults 0 0' /etc/fstab
 
-spin "sinkronisasi waktu (chrony)" 2 chronyd -q 'server 0.id.pool.ntp.org iburst'
-chronyc sourcestats -v
-chronyc tracking -v
+spin "sinkronisasi waktu (chrony)" 2 chronyd -q 'server 0.id.pool.ntp.org iburst' || true
+chronyc sourcestats -v || true
+chronyc tracking -v || true
 
-wget ${REPO}files/bbr.sh &&  chmod +x bbr.sh && ./bbr.sh
+wget ${REPO}files/bbr.sh || true
+if [ -f bbr.sh ]; then chmod +x bbr.sh && ./bbr.sh || true; fi
 echo "Banner /etc/kyt.txt" >> /etc/ssh/sshd_config
 sed -i 's@DROPBEAR_BANNER=""@DROPBEAR_BANNER="/etc/kyt.txt"@g' /etc/default/dropbear
-wget -O /etc/kyt.txt "${REPO}files/issue.net"
+[ -f /etc/kyt.txt ] || wget -O /etc/kyt.txt "${REPO}files/issue.net"
 print_success "Install Swap 2 G" 
 }
 
@@ -1276,11 +1352,17 @@ rm -f /root/scdomain
 rm -f /root/nsdomain
 
 clear
+ui_prepare "$(( 48 + 2 ))"
+local _dur _sum
+_dur="$(secs_to_human "$(($(date +%s) - ${start}))")"
+_sum="$(install_summary)"
 g_top
+row_ink 0 4
 g_box_center "${UI_ACC2}${UI_BOLD}AUTOSCRIPT ${UI_VAL}v2.4${UI_NC}"
 g_sep
-g_box " ${UI_LABEL}Installation time${UI_NC}${UI_MUTED}:${UI_NC} ${UI_VAL}${UI_BOLD}$(secs_to_human "$(($(date +%s) - ${start}))")${UI_NC}" | tee -a /root/install.log
-g_box " ${UI_LABEL}Status${UI_NC}${UI_MUTED}:${UI_NC} ${UI_OK}${UI_BOLD}Script Successfull Installed${UI_NC}" | tee -a /root/install.log
+kv_box "Duration " "${_dur}" 9 1 4
+kv_box "Summary"  "${_sum}" 9 2 4
+kv_box "Status "  "Script Successfull Installed" 9 3 4
 g_sep
 g_box_center "${UI_WARN}${UI_BOLD}Press Enter For Reboot${UI_NC}"
 g_bot
@@ -1288,11 +1370,18 @@ g_rule_footer
 printf '        %saccess all features %smenu %scommand%s\n' "${UI_WARN}" "${UI_OK}" "${UI_VAL}" "${UI_NC}"
 g_rule_footer
 printf '\n'
+# catat ringkasan akhir ke log
+{
+  printf '===== [%s] FINISH =====\n' "$(date '+%F %T')"
+  printf 'Install time : %s\n' "${_dur}"
+  printf 'Summary      : %s\n' "${_sum}"
+} >> "${SETUP_LOG}"
 read -p "$( printf ' %s▸%s Tekan %s[ Enter ]%s untuk reboot (atau Ctrl+C untuk batal) ' "${UI_ACC}" "${UI_NC}" "${UI_WARN}" "${UI_NC}" )"
 reboot
 }
 
 
+log_header
 install "$@"
 
 # --- akhir: beri kesempatan user membaca log / error ---
