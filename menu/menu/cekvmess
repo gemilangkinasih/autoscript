@@ -512,12 +512,3 @@ if (( OVERN > 0 )); then
 else
   printf ' %s▸%s %sSemua user dalam batas limit.%s\n' "${UI_OK}" "${UI_NC}" "${UI_MUTED}" "${UI_NC}"
 fi
-# tunggu tombol: q = keluar, tombol lain = kembali ke menu vmess
-printf ' %s%s[Enter]%s lanjut / %s[q]%s keluar%s' \
-  "${UI_MUTED}" "${UI_ACC}" "${UI_NC}" "${UI_ACC}" "${UI_NC}" "${UI_NC}"
-read -r -s -n 1 key
-echo
-case "${key}" in
-  q|Q) exit 0 ;;
-  *)   if command -v m-vmess >/dev/null 2>&1; then m-vmess; fi ;;
-esac

@@ -680,9 +680,7 @@ if (( GUESS_ONLY > 0 )); then
     "${UI_WARN}" "${UI_NC}" "${UI_MUTED}" "${UI_WARN}" "${UI_NC}" "${UI_MUTED}" "${UI_NC}"
 fi
 if (( OVERN > 0 )) && [[ "${MODE}" == "detect" ]]; then
-  printf ' %s▸%s %sUser TIDAK dikunci. Untuk mengaktifkan lock:%s\n' "${UI_ACC}" "${UI_NC}" "${UI_MUTED}" "${UI_NC}"
-  printf '   %sIPLIMIT_MODE=enforce%s di %s%s%s lalu %ssystemctl restart vsip%s\n' \
-    "${UI_VAL}" "${UI_NC}" "${UI_MUTED}" "${CONF}" "${UI_NC}" "${UI_VAL}" "${UI_NC}"
+  printf ' %s▸%s %sUser TIDAK dikunci (mode detect).%s\n' "${UI_ACC}" "${UI_NC}" "${UI_MUTED}" "${UI_NC}"
 elif (( ${#U_IP[@]} == 0 )); then
   printf ' %s▸%s %sBelum ada data. Sesi hanya terpetakan bila handshake tercatat saat tendang berjalan.%s\n' \
     "${UI_ACC}" "${UI_NC}" "${UI_MUTED}" "${UI_NC}"
