@@ -257,7 +257,7 @@ g_top
 row_ink 0 3
 g_box_center "${UI_TXT}${UI_BOLD}AUTOSCRIPT PREMIUM${UI_NC}"
 row_ink 1 3
-g_box_center "${UI_MUTED}installer${UI_NC} ${UI_MUTED}•${UI_NC} ${UI_VAL}v2.4${UI_NC}"
+g_box_center "${UI_MUTED}installer${UI_NC} ${UI_MUTED}•${UI_NC} ${UI_VAL}v2.4-tokovpn${UI_NC}"
 g_sep
 g_box " ${UI_LABEL}Developer ${UI_NC}${UI_MUTED}:${UI_NC} ${UI_VAL}${UI_BOLD}Gemilang Kinasih | ${UI_OK}Latest Edition${UI_NC}"
 g_box " ${UI_LABEL}Copyright ${UI_NC}${UI_MUTED}:${UI_NC} ${UI_VAL}(C) $(date +%Y)${UI_NC}"
@@ -741,44 +741,6 @@ function set_domain() {
     done
 }
 
-function send_report() {
-MYIP=$(curl -sS ipv4.icanhazip.com)
-izinsc="https://raw.githubusercontent.com/gemilangkinasih/autoscript/main/register"
-rm -f /usr/bin/user
-username=$(curl $izinsc | grep $MYIP | awk '{print $2}')
-echo "$username" >/usr/bin/user
-exp=$(curl $izinsc | grep $MYIP | awk '{print $3}')
-echo "$exp" >/usr/bin/e
-
-username=$(cat /usr/bin/user)
-exp=$(cat /usr/bin/e)
-
-CITY=$(curl -s ipinfo.io/city )
-ISP=$(curl -s ipinfo.io/org | cut -d " " -f 2-10 )
-
-TIMES="10"
-CHATID=""
-KEY=""
-URL="https://api.telegram.org/bot$KEY/sendMessage"
-TIMEZONE=$(printf '%(%H:%M:%S)T')
-TEXT="
-<code>──────────────────────────</code>
-<code>Install Special Autoscript V2.4</code>
-<code>──────────────────────────</code>
-<code>Username :</code> <code>$username</code>
-<code>Domain   :</code> <code>$domain</code>
-<code>IP       :</code> <code>$MYIP</code>
-<code>ISP      :</code> <code>$ISP</code>
-<code>Timezone :</code> <code>$TIMEZONE</code>
-<code>Location :</code> <code>$CITY</code>
-<code>Expired  :</code> <code>$exp</code>
-<code>──────────────────────────</code>
-<code>Created By Gemilangkinasih $(date +%Y)</code>
-<code>──────────────────────────</code>
-"'&reply_markup={"inline_keyboard":[[{"text":"ORDER SCRIPT","url":"https://t.me/gemilangkinasih"}]]}'
-
-curl -s --max-time $TIMES -d "chat_id=$CHATID&disable_web_page_preview=1&text=$TEXT&parse_mode=html" $URL
-}
 
 function set_ssl() {
 print_install "Install SSL Subdomain Server"
@@ -1335,11 +1297,10 @@ function install() {
   run_step "Install Profile & Cron"       configure_profile
   run_step "Enable Service"               enable_service
 
-  # --- fase 7: restart & laporan
+  # --- fase 7: restart layanan
   run_step "Restarting All Service"       restart_service
-  run_step "Send Install Report"          send_report
 
-  # --- fase 8: bersih-bersih & reboot
+  # --- fase 8: bersih-bersih, ringkasan & reboot
   finish_install
 }
 
@@ -1358,7 +1319,7 @@ _dur="$(secs_to_human "$(($(date +%s) - ${start}))")"
 _sum="$(install_summary)"
 g_top
 row_ink 0 4
-g_box_center "${UI_ACC2}${UI_BOLD}AUTOSCRIPT ${UI_VAL}v2.4${UI_NC}"
+g_box_center "${UI_ACC2}${UI_BOLD}AUTOSCRIPT ${UI_VAL}v2.4-tokovpn${UI_NC}"
 g_sep
 kv_box "Duration " "${_dur}" 9 1 4
 kv_box "Summary"  "${_sum}" 9 2 4
