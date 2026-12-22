@@ -5,79 +5,68 @@
 # ░░░██║░░░██║░░██║██╔═██╗░██║░░██║░╚████╔╝░██╔═══╝░██║╚████║
 # ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
 # ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
-# ============================================================================
-#  mulogssh — daftar semua akun SSH + jumlah IP yang sedang login
-#
-#  Sumber data: cekssh --plain  ->  "user<TAB>jumlah<TAB>limit"
-#  Hanya memakai data yang sudah TERVERIFIKASI (exact) dari tendang v3.2,
-#  sehingga tidak ada user yang ditandai over karena tebakan.
-# ============================================================================
 
-BICyan='\033[1;96m'; BIWhite='\033[1;97m'; NC='\e[0m'
-RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'
-DIM='\033[2m'; BOLD='\033[1m'
-
-TMPLISH="$(mktemp)"
-trap 'rm -f "$TMPLISH"' EXIT
-
-# ambil data terverifikasi
-cekssh --plain > "$TMPLISH" 2>/dev/null
-
-declare -A L_USER=() L_N=() L_LIM=()
-while IFS=$'\t' read -r u n lim; do
-  [ -z "$u" ] && continue
-  L_USER["$u"]=1
-  L_N["$u"]="${n:-0}"
-  L_LIM["$u"]="${lim:-0}"
-done < "$TMPLISH"
-
-# daftar akun SSH dari /etc/passwd (UID >= 1000, punya home)
-mapfile -t AKUN < <(awk -F: '$3 >= 1000 && $1 != "nobody" && $6 != "" {print $1}' /etc/passwd | sort)
+g="\e[92;1m"
+RED="\033[31m"
+NC='\033[0m'
+y='\033[1;93m'
+gg='\e[1;77m'
+ungu="\033[0;35m"
 
 clear
-printf '%s\n' "${BICyan}════════════════════════════════════════════════════════════${NC}"
-printf '%s\n' "${BIWhite}                    MULTI LOGIN SSH                        ${NC}"
-printf '%s\n' "${BICyan}════════════════════════════════════════════════════════════${NC}"
-printf '%s\n' " ${DIM}Data hanya dari pemetaan yang terverifikasi (exact).${NC}"
-printf '%s\n' "${BICyan}────────────────────────────────────────────────────────────${NC}"
-printf ' %s%-18s %-8s %-8s %-10s%s\n' "${BIWhite}" USER LOGIN MAX STATUS "${NC}"
-printf '%s\n' "${BICyan}────────────────────────────────────────────────────────────${NC}"
+touch /root/.system
+echo -e "\e[33m──────────────────────────────────────────${NC}"
+echo -e "\E[40;1;37m              USER LOGIN SSH              ${NC}"
+echo -e "\e[33m──────────────────────────────────────────${NC}"
+echo -e "\E[40;1;37mUSERNAME       |  LOGIN IP  |  LIMIT IP   ${NC}"
+echo -e "\e[33m──────────────────────────────────────────${NC}"
 
-TOTAL_ONLINE=0
-TOTAL_OVER=0
-for u in "${AKUN[@]}"; do
-  [[ -z "${L_USER[$u]:-}" ]] && continue
-  n="${L_N[$u]}"; lim="${L_LIM[$u]}"
-  (( n <= 0 )) && continue
-  TOTAL_ONLINE=$((TOTAL_ONLINE + n))
-  if (( n > lim )); then
-    col="$RED"; st="OVER"
-    TOTAL_OVER=$((TOTAL_OVER + 1))
-  else
-    col="$GREEN"; st="OK"
-  fi
-  printf ' %s%-18s %-8s %-8s %-10s%s\n' "$col" "${u:0:18}" "${n} IP" "${lim} IP" "$st" "${NC}"
+mulog=$(cekssh) # Mendapatkan data login
+# Mendapatkan daftar pengguna, mengurutkan secara ascending
+data=( $(cat /etc/passwd | grep home | cut -d ' ' -f 1 | cut -d : -f 1 | sort) )
+
+# Memisahkan pengguna biasa dan pengguna Trial
+regular_users=()
+trial_users=()
+
+for user in "${data[@]}"; do
+    if [[ "$user" == *Trial* ]]; then
+        trial_users+=("$user") # Masukkan pengguna Trial ke dalam array khusus
+    else
+        regular_users+=("$user") # Masukkan pengguna biasa ke array reguler
+    fi
 done
 
-# akun yang punya login tapi tidak ada di /etc/passwd (mis. sudah dihapus)
-for u in "${!L_USER[@]}"; do
-  found=0
-  for a in "${AKUN[@]}"; do [[ "$a" == "$u" ]] && { found=1; break; }; done
-  (( found == 1 )) && continue
-  n="${L_N[$u]}"; lim="${L_LIM[$u]}"
-  (( n <= 0 )) && continue
-  TOTAL_ONLINE=$((TOTAL_ONLINE + n))
-  printf ' %s%-18s %-8s %-8s %-10s%s\n' "$YELLOW" "${u:0:18}" "${n} IP" "${lim} IP" "?" "${NC}"
+# Gabungkan pengguna reguler dengan Trial, Trial di bagian bawah
+sorted_users=("${regular_users[@]}" "${trial_users[@]}")
+
+for user in "${sorted_users[@]}"
+do
+    cekcek=$(echo -e "$mulog" | grep $user | wc -l) # Jumlah login user
+    iplimit=$(cat /etc/kyt/limit/ssh/ip/$user 2>/dev/null) # Batas login user
+    
+    if [[ $cekcek -gt 0 ]]; then
+        # Jika jumlah login melebihi batas, tampilkan dengan warna merah
+        if [[ $cekcek -gt $iplimit ]]; then
+            color=$RED
+        else
+            color=$NC
+        fi
+
+        printf "${color}%-19s %2s %-15s %2s ${NC}\n" "$user       " "$cekcek IP        " "$iplimit IP"
+        echo "slot" >> /root/.system
+    else
+        echo > /dev/null
+    fi
+    echo send_log > /dev/null
+    sleep 0.1
 done
 
-printf '%s\n' "${BICyan}────────────────────────────────────────────────────────────${NC}"
-printf ' %sTOTAL LOGIN SSH%s : %s%s sesi%s\n' "${BIWhite}" "${NC}" "${BOLD}${GREEN}" "${TOTAL_ONLINE}" "${NC}"
-printf ' %sUSER MELEBIHI LIMIT%s : %s%s user%s\n' "${BIWhite}" "${NC}" "${BOLD}${RED}" "${TOTAL_OVER}" "${NC}"
-if (( TOTAL_OVER > 0 )); then
-  printf ' %sCatatan: mode detect = user TIDAK dikunci. Detail: menu 07 (CHECK LOGIN).%s\n' "${DIM}" "${NC}"
-fi
-printf '%s\n' "${BICyan}════════════════════════════════════════════════════════════${NC}"
+aktif=$(cat /root/.system | wc -l)
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
+echo -e "\E[1;37mTOTAL LOGIN SSH & OPENVPN : $aktif USER\E[0m"
+echo -e "\e[33m──────────────────────────────────────────\033[0m"
+sed -i "d" /root/.system
 echo ""
-read -r -n 1 -s -p " Press any key to back"
-echo ""
+read -n 1 -s -r -p "Press Any Key To Back"
 m-sshws
