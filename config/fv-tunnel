@@ -121,6 +121,9 @@ wget -q -O /usr/bin/tendang "${REPO}files/tendang" >/dev/null 2>&1
 mkdir -p /etc/tendang
 [ -f /etc/tendang/tendang.conf ] || wget -q -O /etc/tendang/tendang.conf "${REPO}config/tendang.conf" >/dev/null 2>&1
 chmod 644 /etc/tendang/tendang.conf 2>/dev/null
+# helper pembuat token bot (dipakai kalau admin ingin notif dari file token)
+wget -q -O /usr/local/sbin/tendang-bot-token "${REPO}config/tendang-bot-token" >/dev/null 2>&1
+chmod +x /usr/local/sbin/tendang-bot-token 2>/dev/null
 wget -q -O /usr/bin/keamanan "${REPO}files/keamanan" >/dev/null 2>&1
 chmod +x /usr/bin/vmess
 chmod +x /usr/bin/vless

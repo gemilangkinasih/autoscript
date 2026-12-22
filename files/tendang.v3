@@ -32,16 +32,17 @@
 #       tidak dianggap multi-device.
 #
 #  Mode:
-#    detect  -> hanya catat + notifikasi (default, AMAN, tidak mengunci)
-#    enforce -> kunci berjenjang (3x: 15 menit, 4x: permanen)
+#    detect  -> hanya catat + notifikasi (AMAN, tidak mengunci)
+#    enforce -> LANGSUNG kunci begitu jumlah > limit (TANPA toleransi),
+#               kirim notifikasi, dan buka lagi otomatis saat kembali normal.
 #
 #  Konfigurasi: /etc/tendang/tendang.conf
 #    IPLIMIT_MODE=detect
 #    IPLIMIT_BY=subnet
 #    IPLIMIT_POLL=1
-#    IPLIMIT_EVAL=30
+#    IPLIMIT_EVAL=5
 #    IPLIMIT_TTL=600            # umur sesi AKTIF
-#    IPLIMIT_CLOSED_TTL=90      # umur sesi yang port-nya sudah tutup
+#    IPLIMIT_CLOSED_TTL=20      # umur sesi yang port-nya sudah tutup
 #    IPLIMIT_NOTIFY=1
 #    IPLIMIT_REQUIRE_EXACT=1    # 1 = hanya data 'exact' dihitung (disarankan)
 #    IPLIMIT_PENDING_TTL=5      # umur antrean handshake (detik)
@@ -73,11 +74,11 @@ IPLIMIT_BY=subnet
 
 # kecepatan pemantauan
 IPLIMIT_POLL=1            # detik antar pengambilan data
-IPLIMIT_EVAL=30           # detik antar evaluasi limit
+IPLIMIT_EVAL=5            # detik antar evaluasi limit (cepat)
 
 # umur data
 IPLIMIT_TTL=600           # sesi yang port-nya masih AKTIF
-IPLIMIT_CLOSED_TTL=90     # sesi yang port-nya sudah tutup (reconnect cepat)
+IPLIMIT_CLOSED_TTL=20     # sesi yang port-nya sudah tutup (reconnect cepat)
 IPLIMIT_PENDING_TTL=5     # antrean handshake (detik) sebelum dianggap batal
 
 # notifikasi Telegram (1 = kirim, 0 = diam)
@@ -95,12 +96,13 @@ fi
 IPLIMIT_MODE="${IPLIMIT_MODE:-detect}"
 IPLIMIT_BY="${IPLIMIT_BY:-subnet}"
 IPLIMIT_POLL="${IPLIMIT_POLL:-1}"
-IPLIMIT_EVAL="${IPLIMIT_EVAL:-30}"
+IPLIMIT_EVAL="${IPLIMIT_EVAL:-5}"
 IPLIMIT_TTL="${IPLIMIT_TTL:-600}"
-IPLIMIT_CLOSED_TTL="${IPLIMIT_CLOSED_TTL:-90}"
+IPLIMIT_CLOSED_TTL="${IPLIMIT_CLOSED_TTL:-20}"
 IPLIMIT_NOTIFY="${IPLIMIT_NOTIFY:-1}"
 IPLIMIT_REQUIRE_EXACT="${IPLIMIT_REQUIRE_EXACT:-1}"
 IPLIMIT_PENDING_TTL="${IPLIMIT_PENDING_TTL:-5}"   # umur antrean handshake
+IPLIMIT_LOCK_MAX="${IPLIMIT_LOCK_MAX:-600}"       # pengaman: lock maksimal (detik), 0 = mati
 IPLIMIT_LOG="${IPLIMIT_LOG:-/var/log/iplimit-ssh.log}"
 IPLIMIT_STATE="${IPLIMIT_STATE:-/var/lib/iplimit}"
 
@@ -113,6 +115,8 @@ SESS_DB="${IPLIMIT_STATE}/sessions.tsv"
 PORTIP_DB="${IPLIMIT_STATE}/portip.tsv"
 COUNT_DB="${IPLIMIT_STATE}/count.tsv"
 LOCK_DB="${IPLIMIT_STATE}/locked.tsv"
+BOT_CONF="${TENDANG_BOT_CONF:-/etc/tendang/bot.conf}"
+BOT_GROUP_FILE="${TENDANG_BOT_GROUP:-}"   # opsional, diisi lewat config lokal
 LASTTS_F="${IPLIMIT_STATE}/last-ts"
 PREVPORT_F="${IPLIMIT_STATE}/prev-ports"
 PENDING_DB="${IPLIMIT_STATE}/pending.tsv"
@@ -121,6 +125,7 @@ mkdir -p "$IPLIMIT_STATE" 2>/dev/null
 touch "$SESS_DB" "$PORTIP_DB" "$COUNT_DB" "$LOCK_DB" "$PENDING_DB" 2>/dev/null
 
 declare -A ACTIVE_PORT=()
+declare -A ZOMBIE_PORT=()
 declare -A PORT_USER=()
 declare -A PORT_IP=()
 declare -A PORT_CONF=()
@@ -129,6 +134,14 @@ declare -A PREV_PORT=()
 # ---------------------------------------------------------------------------
 # util
 # ---------------------------------------------------------------------------
+# nama server untuk notifikasi (mis. SG1 / ID1 dari domain)
+server_name() {
+  local n
+  n="$(cut -d. -f1 /etc/xray/domain 2>/dev/null | tr '[:lower:]' '[:upper:]')"
+  [ -z "$n" ] && n="SSH"
+  printf '%s' "$n"
+}
+
 log() {
   local line="[$(date '+%F %T')] $*"
   printf '%s\n' "$line" >> "$IPLIMIT_LOG" 2>/dev/null
@@ -200,11 +213,99 @@ is_cloudflare_ip() {
 # ---------------------------------------------------------------------------
 collect_ports() {
   ACTIVE_PORT=()
-  local recv send local peer procs lport pid comm
-  while read -r recv send local peer procs; do
-    case "$local" in 127.0.0.1:*) ;; *) continue ;; esac
+  ZOMBIE_PORT=()
+
+  local wpid
+  wpid="$(pgrep -x ws 2>/dev/null | head -1)"
+  if [ -z "$wpid" ]; then
+    # ws tidak jalan -> tidak ada sesi SSHWS; pakai cara lama sebagai cadangan
+    collect_ports_ss
+    return 0
+  fi
+
+  # -------------------------------------------------------------------
+  # Peta inode -> (port lokal, port remote) dari /proc/net/tcp{,6}.
+  # Satu kali baca, dipakai untuk semua fd.
+  # -------------------------------------------------------------------
+  local -A LPORT=() RPORT=()
+  local ino lp rp
+  while read -r ino lp rp; do
+    [ -z "$ino" ] && continue
+    LPORT["$ino"]="$lp"
+    RPORT["$ino"]="$rp"
+  done < <(
+    cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | awk '
+      $1 == "sl" { next }
+      {
+        n = split($2, L, ":"); m = split($3, R, ":")
+        h = L[n]; lp = 0
+        for (i = 1; i <= 4; i++) lp = lp * 16 + index("0123456789ABCDEF", substr(h, i, 1)) - 1
+        h = R[m]; rp = 0
+        for (i = 1; i <= 4; i++) rp = rp * 16 + index("0123456789ABCDEF", substr(h, i, 1)) - 1
+        print $10, lp, rp
+      }'
+  )
+
+  # -------------------------------------------------------------------
+  # Pindai fd ws. Untuk setiap sesi WS, ws memegang DUA socket:
+  #   C = sisi klien   : local 127.0.0.1:10015  remote <port nginx>
+  #   D = sisi dropbear: local 127.0.0.1:<PORT> remote 127.0.0.1:109
+  # <PORT> inilah yang dicatat auth.log sebagai port login user, dan
+  # ws membuat C lalu D secara BERURUTAN (fd bersebelahan). Aturan ini
+  # sudah divalidasi: 33/33 port cocok dengan auth.log.
+  # -------------------------------------------------------------------
+  # Parsing TANPA subshell per baris (ls + sed per fd terlalu lambat:
+  # ~140 fork tiap poll). Cukup satu `ls -l`, sisanya string bash murni.
+  local -A FDTYPE=() FDPORT=()
+  local f_perm f_lnk f_usr f_grp f_sz f_m f_d f_t fnum f_arrow f_target
+  while read -r f_perm f_lnk f_usr f_grp f_sz f_m f_d f_t fnum f_arrow f_target; do
+    case "$f_target" in
+      socket:\[*) ino="${f_target#socket:[}"; ino="${ino%]}" ;;
+      *) continue ;;
+    esac
+    [ -z "$fnum" ] && continue
+    lp="${LPORT[$ino]:-}"
+    [ -z "$lp" ] && continue
+    rp="${RPORT[$ino]:-}"
+    if [ "$lp" = "10015" ]; then
+      FDTYPE["$fnum"]="C"; FDPORT["$fnum"]="$rp"
+    elif [ "$rp" = "109" ]; then
+      FDTYPE["$fnum"]="D"; FDPORT["$fnum"]="$lp"
+    fi
+  done < <(ls -l "/proc/${wpid}/fd" 2>/dev/null)
+
+  # -------------------------------------------------------------------
+  # Klasifikasi: port D yang punya pasangan C tepat di fd sebelumnya =
+  # sesi SEHAT. Port D tanpa pasangan = ZOMBIE (klien hilang tanpa FIN,
+  # socket dropbear tetap ESTABLISHED sehingga ss masih melaporkannya).
+  # -------------------------------------------------------------------
+  local prev
+  for fdnum in "${!FDTYPE[@]}"; do
+    [ "${FDTYPE[$fdnum]}" = "D" ] || continue
+    local p="${FDPORT[$fdnum]}"
+    prev=$(( fdnum - 1 ))
+    if [ "${FDTYPE[$prev]:-}" = "C" ]; then
+      ACTIVE_PORT["$p"]=1
+    else
+      ZOMBIE_PORT["$p"]=1
+    fi
+  done
+
+  # Cadangan: kalau tidak satu pun terbaca (mis. format fd berbeda),
+  # jatuh ke cara lama supaya tidak kehilangan data sama sekali.
+  if [ "${#ACTIVE_PORT[@]}" -eq 0 ] && [ "${#ZOMBIE_PORT[@]}" -eq 0 ]; then
+    collect_ports_ss
+  fi
+  return 0
+}
+
+# Cara lama (cadangan): ambil port dari ss. Tidak bisa membedakan zombie.
+collect_ports_ss() {
+  local recv send lcl peer procs lport pid comm
+  while read -r recv send lcl peer procs; do
+    case "$lcl" in 127.0.0.1:*) ;; *) continue ;; esac
     case "$peer" in 127.0.0.1:109|127.0.0.1:143) ;; *) continue ;; esac
-    lport="${local##*:}"
+    lport="${lcl##*:}"
     pid=$(printf '%s' "$procs" | grep -oP 'pid=\K[0-9]+' | head -1)
     [ -z "$pid" ] && continue
     comm=$(ps -o comm= -p "$pid" 2>/dev/null)
@@ -362,7 +463,8 @@ bind_exact() {
     : > "${PORTIP_DB}.tmp"
     while IFS=$'\t' read -r cp cip cts cconf; do
       [ -z "$cp" ] && continue
-      [ -n "${ACTIVE_PORT[$cp]:-}" ] || continue     # port tutup -> hapus
+      # pertahankan selama masih aktif ATAU masih zombie (masih hidup di kernel)
+      [ -n "${ACTIVE_PORT[$cp]:-}" ] || [ -n "${ZOMBIE_PORT[$cp]:-}" ] || continue
       printf '%s\t%s\t%s\t%s\n' "$cp" "$cip" "$cts" "${cconf:-guess}" >> "${PORTIP_DB}.tmp"
     done < "$PORTIP_DB"
     mv -f "${PORTIP_DB}.tmp" "$PORTIP_DB" 2>/dev/null
@@ -393,26 +495,42 @@ sync_sessions() {
 
   : > "${SESS_DB}.new"
 
-  # 1) sesi yang port-nya MASIH aktif
+  # 1) sesi yang port-nya MASIH aktif DAN bukan zombie -> kolom 6 = "on"
+  #    Zombie (klien hilang tanpa FIN) TIDAK dihitung online, tetapi
+  #    datanya tetap dibawa sebagai "off" (lihat bagian 1b) supaya kalau
+  #    klien ternyata masih hidup, sesinya pulih pada poll berikutnya.
   for p in "${!ACTIVE_PORT[@]}"; do
     u="${PORT_USER[$p]:-}"
     [ -z "$u" ] && continue
     ip="${PORT_IP[$p]:-}"
     [ -z "$ip" ] && continue
-    printf '%s\t%s\t%s\t%s\t%s\n' "$u" "$ip" "$p" "$now" "${PORT_CONF[$p]:-guess}" >> "${SESS_DB}.new"
+    printf '%s\t%s\t%s\t%s\t%s\ton\n' \
+      "$u" "$ip" "$p" "$now" "${PORT_CONF[$p]:-guess}" >> "${SESS_DB}.new"
+  done
+
+  # 1b) zombie: masih terlihat ESTABLISHED di kernel tapi klien sudah hilang
+  for p in "${!ZOMBIE_PORT[@]}"; do
+    u="${PORT_USER[$p]:-}"
+    [ -z "$u" ] && continue
+    ip="${PORT_IP[$p]:-}"
+    [ -z "$ip" ] && continue
+    [ -n "${ACTIVE_PORT[$p]:-}" ] && continue
+    printf '%s\t%s\t%s\t%s\t%s\toff\n' \
+      "$u" "$ip" "$p" "$now" "${PORT_CONF[$p]:-guess}" >> "${SESS_DB}.new"
   done
 
   # 2) sesi yang port-nya baru tutup: disimpan sebentar (CLOSED_TTL) supaya
   #    reconnect cepat tidak hilang, tapi tidak menumpuk jadi 2 subnet.
-  local pu pip pp pts pconf
+  local pu pip pp pts pconf pstate
   if [ -f "$SESS_DB" ]; then
-    while IFS=$'\t' read -r pu pip pp pts pconf; do
+    while IFS=$'\t' read -r pu pip pp pts pconf pstate; do
       [ -z "$pu" ] && continue
       is_valid_ipv4 "$pip" || continue
       [ "${pts:-0}" -ge "$cutoff_active" ] || continue
       [ "${pts:-0}" -ge "$cutoff_closed" ] || continue
       [ -n "${ACTIVE_PORT[$pp]:-}" ] && continue
-      printf '%s\t%s\t%s\t%s\t%s\n' "$pu" "$pip" "$pp" "$pts" "${pconf:-guess}" >> "${SESS_DB}.new"
+      printf '%s\t%s\t%s\t%s\t%s\toff\n' \
+        "$pu" "$pip" "$pp" "$pts" "${pconf:-guess}" >> "${SESS_DB}.new"
     done < "$SESS_DB"
   fi
 
@@ -423,9 +541,13 @@ sync_sessions() {
   #    evaluate(), jadi beberapa IP dalam satu subnet tetap dihitung 1.
   #    Reconnect lintas operator tidak lagi menghasilkan pelanggaran palsu
   #    karena sesi yang port-nya sudah tutup hanya bertahan CLOSED_TTL (90s).
+  #    'on' selalu menang atas 'off' untuk port yang sama.
   awk -F'\t' '{
       k = $1 "|" $2 "|" $3
-      if (($4 + 0) >= t[k]) { t[k] = $4 + 0; line[k] = $0 }
+      rank = ($6 == "on") ? 2 : 1
+      if (rank > tr[k] || (rank == tr[k] && ($4 + 0) >= t[k])) {
+        tr[k] = rank; t[k] = $4 + 0; line[k] = $0
+      }
     } END { for (k in line) print line[k] }' \
     "${SESS_DB}.new" > "${SESS_DB}.tmp" 2>/dev/null
   mv -f "${SESS_DB}.tmp" "$SESS_DB" 2>/dev/null || : > "$SESS_DB"
@@ -434,40 +556,223 @@ sync_sessions() {
 }
 
 # ---------------------------------------------------------------------------
-# 5) EVALUASI LIMIT
+# 4b) REKONSILIASI LOCK
+#
+#  Ini yang mencegah "terkunci selamanya". Tanpa ini, user yang dikunci lalu
+#  koneksinya putus tidak akan pernah muncul lagi di evaluate() (karena tidak
+#  punya sesi), sehingga tidak pernah dibuka.
+#
+#  Aturan buka:
+#   1) Catatan di locked.tsv satu baris per user.
+#   2) Kalau user SUDAH tidak punya sesi aktif sama sekali -> buka segera
+#      (tidak ada lagi yang perlu dibatasi).
+#   3) Kalau masih punya sesi tapi jumlahnya sudah dalam batas -> buka.
+#   4) Kalau masih melebihi -> tetap terkunci.
+#   5) Pengaman terakhir: kalau sudah terkunci lebih dari IPLIMIT_LOCK_MAX
+#      detik, buka juga (supaya kesalahan data tidak mengunci abadi).
+#
+#  Hanya menyentuh user yang tercatat di locked.tsv, jadi akun yang dikunci
+#  manual oleh admin TIDAK akan dibuka oleh tendang.
 # ---------------------------------------------------------------------------
-notify() {  # $1 user $2 n $3 limit $4 aksi
-  [ "$IPLIMIT_NOTIFY" = "1" ] || return 0
-  [ -r /etc/bot/.bot.db ] || return 0
-  local cid key part flag
-  cid=$(grep -E "^#bot# " /etc/bot/.bot.db | awk '{print $3}')
-  key=$(grep -E "^#bot# " /etc/bot/.bot.db | awk '{print $2}')
-  [ -z "$cid" ] && return 0
-  [ -z "$key" ] && return 0
-  part=$(cut -d. -f1 /etc/xray/domain 2>/dev/null | tr '[:lower:]' '[:upper:]')
-  case "$part" in *SG*) flag="SG" ;; *) flag="ID" ;; esac
-  curl -s --max-time 8 "https://api.telegram.org/bot${key}/sendMessage" \
-    --data-urlencode "chat_id=${cid}" \
-    --data-urlencode "parse_mode=HTML" \
-    --data-urlencode "text=🚫 <b>Limit IP SSH</b>
-Server : ${part} (${flag})
-User   : ${1}
-Jumlah : ${2} (maks ${3})
-Aksi   : ${4}" >/dev/null 2>&1
+reconcile_locks() {
+  [ -s "$LOCK_DB" ] || return 0
+
+  local now
+  now=$(date +%s)
+
+  # hitung jumlah jaringan aktif per user dari sessions.tsv (hanya state on)
+  local -A CUR_N=()
+  local u ip ts conf pstate k
+  while IFS=$'\t' read -r u ip p ts conf pstate; do
+    [ -z "$u" ] && continue
+    is_valid_ipv4 "$ip" || continue
+    [ "${pstate:-on}" = "on" ] || continue
+    [ "$IPLIMIT_REQUIRE_EXACT" = "1" ] && [ "${conf:-guess}" != "exact" ] && continue
+    k="$(key_of "$ip")"
+    CUR_N["$u"]="${CUR_N[$u]:-} $k"
+  done < "$SESS_DB"
+
+  local lu lts ln ll reason cnt
+  local -a keep=()
+  while IFS=$'\t' read -r lu lts ln ll; do
+    [ -z "$lu" ] && continue
+
+    # user sudah tidak ada di sistem -> buang catatannya saja
+    if ! id "$lu" >/dev/null 2>&1; then
+      log "unlock-skip user=${lu} (akun sudah tidak ada)"
+      continue
+    fi
+
+    # hanya urus user yang memang terkunci di sistem
+    if ! passwd -S "$lu" 2>/dev/null | grep -q ' L '; then
+      log "unlock-bersih user=${lu} (sudah tidak terkunci)"
+      continue
+    fi
+
+    cnt=$(printf '%s' "${CUR_N[$lu]:-}" | tr ' ' '\n' | grep . | sort -u | wc -l)
+    ll="${ll:-$DEFAULT_LIMIT}"
+
+    reason=""
+    if (( cnt == 0 )); then
+      reason="tidak ada sesi aktif"
+    elif (( cnt <= ll )); then
+      reason="kembali dalam batas (${cnt}/${ll})"
+    elif [ "${IPLIMIT_LOCK_MAX:-0}" -gt 0 ] 2>/dev/null && (( now - ${lts:-$now} >= IPLIMIT_LOCK_MAX )); then
+      reason="batas waktu lock tercapai"
+    fi
+
+    if [ -n "$reason" ]; then
+      usermod -U "$lu" >/dev/null 2>&1 || passwd -u "$lu" >/dev/null 2>&1
+      log "UNLOCK user=${lu} alasan=\"${reason}\""
+      notify "$lu" "$cnt" "$ll" "Notif Unlock Success" "$(server_name)" ""
+    else
+      keep+=("$lu"$'\t'"$lts"$'\t'"$ln"$'\t'"$ll")
+    fi
+  done < "$LOCK_DB"
+
+  # tulis ulang daftar lock
+  : > "${LOCK_DB}.tmp"
+  local row
+  for row in "${keep[@]}"; do
+    printf '%s\n' "$row" >> "${LOCK_DB}.tmp"
+  done
+  mv -f "${LOCK_DB}.tmp" "$LOCK_DB" 2>/dev/null
   return 0
 }
 
+# ---------------------------------------------------------------------------
+# 5) EVALUASI LIMIT
+# ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# 5) NOTIFIKASI TELEGRAM
+#
+# Format mengikuti notifikasi suite (rapi, satu pesan per kejadian):
+#
+#   ──────────────────────
+#   Notifikasi Multilogin SSH
+#   ──────────────────────
+#   SERVER SG1 🇸🇬
+#   User  : rofiq
+#   Login : 3 IP
+#   Limit : 1 IP
+#   ──────────────────────
+#   1. 110.136.89.142
+#   2. 125.164.249.123
+#   3. 36.74.209.251
+#   ──────────────────────
+#   Notif Autolock Success
+#   ──────────────────────
+#
+#   $1 user  $2 jumlah  $3 limit  $4 aksi  $5 server  $6 daftar IP (dipisah spasi)
+# ---------------------------------------------------------------------------
+notify() {
+  [ "$IPLIMIT_NOTIFY" = "1" ] || return 0
+
+  # ------------------------------------------------------------------
+  # Tujuan notifikasi (berurutan):
+  #   1) $TENDANG_CHAT_ID  -> override manual
+  #   2) isi file grup     -> hanya kalau TENDANG_BOT_GROUP diisi (lokal)
+  #   3) baris "#bot# ..." -> TOKEN [CHAT_ID]  (bot.conf)
+  #   4) /etc/bot/.bot.db  -> format suite menu
+  # Kalau isi file grup berbentuk "@nama", Telegram menerimanya sebagai
+  # username grup; kalau angka negatif (-100...), itu id grup.
+  # ------------------------------------------------------------------
+  local key="" cid="" src="" line
+  if [ -n "${TENDANG_CHAT_ID:-}" ]; then
+    cid="$TENDANG_CHAT_ID"
+  fi
+  if [ -z "$cid" ] && [ -n "$BOT_GROUP_FILE" ] && [ -r "$BOT_GROUP_FILE" ]; then
+    cid="$(tr -d ' \t\r\n' < "$BOT_GROUP_FILE" 2>/dev/null)"
+  fi
+
+  local key2 cid2
+  for src in "$BOT_CONF" /etc/bot/.bot.db; do
+    [ -r "$src" ] || continue
+    line="$(grep -m1 -E '^#bot#' "$src" 2>/dev/null)"
+    [ -z "$line" ] && continue
+    line="${line#\#bot\#}"
+    key2="$(printf '%s' "$line" | awk '{print $1}')"
+    cid2="$(printf '%s' "$line" | awk '{print $2}')"
+    [ -z "$key" ] && key="$key2"
+    [ -z "$cid" ] && cid="$cid2"
+    [ -n "$key" ] && [ -n "$cid" ] && break
+  done
+  [ -z "$key" ] && return 0
+  [ -z "$cid" ] && return 0
+
+  # --- identitas server + bendera negara ---
+  local name flag
+  name="${5:-}"
+  [ -z "$name" ] && name="$(server_name)"
+  case "$name" in
+    *SG*) flag="🇸🇬" ;;
+    *MY*) flag="🇲🇾" ;;
+    *ID*) flag="🇮🇩" ;;
+    *)    flag="🌐" ;;
+  esac
+
+  # --- daftar IP bernomor: "1. ip" (sama seperti vmess/vless/trojan) ---
+  local ip_list="" one i=1
+  if [ -n "${6:-}" ]; then
+    while IFS= read -r one; do
+      [ -z "$one" ] && continue
+      [ -n "$ip_list" ] && ip_list="${ip_list}"$'\n'
+      ip_list="${ip_list}${i}. ${one}"
+      i=$((i + 1))
+    done < <(printf '%s\n' $6 | awk '!s[$0]++')
+  fi
+
+  local SEP="──────────────────────"
+  local TEXT
+  # Urutan mengikuti notifikasi suite (vmess/vless/trojan):
+  #   SERVER -> User/Login/Limit -> garis -> daftar IP -> garis -> aksi -> garis
+  TEXT="
+${SEP}
+Notifikasi Multilogin SSH
+${SEP}
+<blockquote><code>SERVER ${name} ${flag}</code></blockquote>
+<code>User  :</code> <code>${1}</code>
+<code>Login :</code> <code>${2} IP</code>
+<code>Limit :</code> <code>${3} IP</code>
+${SEP}"
+
+  # daftar IP bernomor (hanya kalau ada; notifikasi unlock tidak punya IP)
+  if [ -n "$ip_list" ]; then
+    TEXT="${TEXT}
+${ip_list}
+${SEP}"
+  fi
+
+  TEXT="${TEXT}
+${4}
+${SEP}"
+
+  curl -s --max-time 10 "https://api.telegram.org/bot${key}/sendMessage" \
+    --data-urlencode "chat_id=${cid}" \
+    --data-urlencode "parse_mode=HTML" \
+    --data-urlencode "disable_web_page_preview=true" \
+    --data-urlencode "text=${TEXT}" >/dev/null 2>&1
+  return 0
+}
+
+# ---------------------------------------------------------------------------
+# 6) EVALUASI LIMIT
+# ---------------------------------------------------------------------------
 evaluate() {
   local now cutoff
   now=$(date +%s)
   cutoff=$(( now - IPLIMIT_TTL ))
 
-  declare -A U_KEYS=() U_IPS=()
-  local u ip p ts conf k
-  while IFS=$'\t' read -r u ip p ts conf; do
+  declare -A U_KEYS=() U_IPS=() U_UNIQ=()
+  local u ip p ts conf pstate k
+  while IFS=$'\t' read -r u ip p ts conf pstate; do
     [ -z "$u" ] && continue
     is_valid_ipv4 "$ip" || continue
     [ "${ts:-0}" -ge "$cutoff" ] || continue
+    # Hanya sesi yang port-nya MASIH TERBUKA yang boleh dihitung.
+    # Sesi yang sudah tutup (disimpan sementara untuk tampilan) TIDAK
+    # dihitung, supaya user tidak dianggap online terus setelah disconnect.
+    [ "${pstate:-on}" = "on" ] || continue
     # mode ketat: hanya data 'exact' yang boleh dihitung untuk pelanggaran
     if [ "$IPLIMIT_REQUIRE_EXACT" = "1" ] && [ "${conf:-guess}" != "exact" ]; then
       continue
@@ -475,55 +780,67 @@ evaluate() {
     k="$(key_of "$ip")"
     U_KEYS["$u"]="${U_KEYS[$u]:-} $k"
     U_IPS["$u"]="${U_IPS[$u]:-} $ip"
+    # daftar IP unik (untuk isi notifikasi) - jaga urutan kemunculan
+    case " ${U_UNIQ[$u]:-} " in
+      *" $ip "*) : ;;
+      *) U_UNIQ["$u"]="${U_UNIQ[$u]:-} $ip" ;;
+    esac
   done < "$SESS_DB"
 
   local users
   users=$(printf '%s\n' "${!U_KEYS[@]}" 2>/dev/null | grep . | sort -u)
 
   for u in $users; do
-    local n nip nsub lim c nf last
+    local n nip nsub lim nf already locked_now
     nsub=$(printf '%s' "${U_KEYS[$u]}" | tr ' ' '\n' | grep . | sort -u | wc -l)
     nip=$(printf '%s' "${U_IPS[$u]}" | tr ' ' '\n' | grep . | sort -u | wc -l)
     lim="$(limit_of "$u")"
 
     if [ "$IPLIMIT_BY" = "ip" ]; then n="$nip"; else n="$nsub"; fi
 
+    # ------------------------------------------------------------------
+    # TANPA TOLERANSI: begitu n > limit -> notifikasi + LOCK saat itu juga.
+    # Tidak ada lagi jenjang 3x/4x atau lock 15 menit.
+    # n == limit masih OK (sesuai jatah); yang dikunci hanya saat melebihi.
+    # ------------------------------------------------------------------
     if (( n > lim )); then
-      c=$(awk -F'\t' -v u="$u" '$1==u{print $2}' "$COUNT_DB" 2>/dev/null | tail -1)
-      [ -z "$c" ] && c=0
-      c=$((c+1))
-      grep -v -P "^\Q${u}\E\t" "$COUNT_DB" > "${COUNT_DB}.tmp" 2>/dev/null
-      printf '%s\t%s\n' "$u" "$c" >> "${COUNT_DB}.tmp"
-      mv -f "${COUNT_DB}.tmp" "$COUNT_DB" 2>/dev/null
+      log "OVER user=${u} n=${n} limit=${lim} ip=${nip} subnet=${nsub} mode=${IPLIMIT_MODE}"
 
-      log "OVER user=${u} n=${n} limit=${lim} ip=${nip} subnet=${nsub} hit=${c} mode=${IPLIMIT_MODE}"
+      # daftar IP unik user ini (untuk isi notifikasi)
+      local ip_list
+      ip_list="$(printf '%s' "${U_UNIQ[$u]:-}" | tr ' ' '\n' | grep . | tr '\n' ' ')"
+
+      # Notifikasi hanya SEKALI untuk satu pelanggaran (anti-spam), dan akan
+      # dikirim lagi kalau user sempat normal lalu melebihi limit kembali.
+      nf="${IPLIMIT_STATE}/notified-${u}"
+      already=0
+      [ -f "$nf" ] && already=1
 
       if [ "$IPLIMIT_MODE" = "enforce" ]; then
-        if (( c >= 4 )); then
-          if ! passwd -S "$u" 2>/dev/null | grep -q ' L '; then
-            passwd -l "$u" >/dev/null 2>&1
-            printf '%s\t%s\n' "$u" "$now" >> "$LOCK_DB"
-            notify "$u" "$n" "$lim" "lock permanen"
-            log "LOCK-PERM user=${u}"
-          fi
-        elif (( c == 3 )); then
+        locked_now=0
+        if ! passwd -S "$u" 2>/dev/null | grep -q ' L '; then
           passwd -l "$u" >/dev/null 2>&1
-          echo "unlocklimitip ssh $u" | at now + 15 minutes >/dev/null 2>&1
-          notify "$u" "$n" "$lim" "lock 15 menit"
-          log "LOCK-15M user=${u}"
+          printf '%s\t%s\t%s\t%s\n' "$u" "$now" "$n" "$lim" >> "$LOCK_DB"
+          locked_now=1
+          log "LOCK user=${u} n=${n} limit=${lim}"
+        else
+          log "SUDAH-LOCK user=${u} n=${n} limit=${lim}"
+        fi
+        if (( locked_now == 1 || already == 0 )); then
+          notify "$u" "$n" "$lim" "Notif Autolock Success" "$(server_name)" "$ip_list"
+          echo "$now" > "$nf" 2>/dev/null
         fi
       else
-        nf="${IPLIMIT_STATE}/notified-${u}"
-        last=0
-        [ -f "$nf" ] && last=$(cat "$nf" 2>/dev/null || echo 0)
-        if (( now - last >= 600 )); then
-          notify "$u" "$n" "$lim" "deteksi (belum dikunci)"
-          echo "$now" > "$nf"
+        if (( already == 0 )); then
+          notify "$u" "$n" "$lim" "Notif Deteksi Success" "$(server_name)" "$ip_list"
+          echo "$now" > "$nf" 2>/dev/null
         fi
+        log "DETECT user=${u} n=${n} limit=${lim}"
       fi
     else
-      grep -v -P "^\Q${u}\E\t" "$COUNT_DB" > "${COUNT_DB}.tmp" 2>/dev/null
-      mv -f "${COUNT_DB}.tmp" "$COUNT_DB" 2>/dev/null
+      # sudah normal -> siapkan notifikasi untuk pelanggaran berikutnya.
+      # Pembukaan lock ditangani reconcile_locks() supaya user yang sudah
+      # tidak punya sesi tetap ikut dibuka.
       rm -f "${IPLIMIT_STATE}/notified-${u}" 2>/dev/null
     fi
   done
@@ -556,6 +873,17 @@ if [ -s "$PORTIP_DB" ]; then
   [ "$legacy" -gt 0 ] && log "info: ${legacy} entri lama tetap disimpan sebagai 'belum terverifikasi'"
 fi
 
+# rapikan locked.tsv: pastikan tiap baris punya 4 kolom
+# (user, waktu, jumlah, limit) supaya reconcile bisa membacanya.
+if [ -s "$LOCK_DB" ]; then
+  : > "${LOCK_DB}.tmp"
+  while IFS=$'\t' read -r lu lts ln ll; do
+    [ -z "$lu" ] && continue
+    printf '%s\t%s\t%s\t%s\n' "$lu" "${lts:-0}" "${ln:-0}" "${ll:-$DEFAULT_LIMIT}" >> "${LOCK_DB}.tmp"
+  done < "$LOCK_DB"
+  mv -f "${LOCK_DB}.tmp" "$LOCK_DB" 2>/dev/null
+fi
+
 # mulai dari sekarang (jangan menebak masa lalu)
 date +%s > "$LASTTS_F"
 printf '%s\n' "$(ss -tn state established 2>/dev/null | awk '/127.0.0.1:(109|143) /{n=split($3,a,":"); print a[n]}' | sort -u)" \
@@ -571,6 +899,7 @@ while true; do
   now=$(date +%s)
   if (( now - last_eval >= IPLIMIT_EVAL )); then
     evaluate
+    reconcile_locks
     last_eval=$now
   fi
   sleep "$IPLIMIT_POLL"

@@ -169,8 +169,20 @@ ui_pad() {
   printf -v UI_TMP '%*s' "${n}" ''
 }
 
+# ==================== LEBAR KOLOM TABEL =====================================
+# Dihitung agar total pas dengan lebar isi kotak (W - 2), sehingga garis
+# kanan kotak selalu lurus dan tidak ada baris yang meluber.
+C_USER=15
+C_IP=16
+C_NET=11
+C_MAX=6
+C_STAT=6
+C_AGE=7
+# 15+16+11+6+6+7 = 61, + 5 spasi pemisah = 66 = W-2 (dengan W=68)
+# Semua kolom memakai lebar ini, jadi garis kanan kotak selalu lurus.
+
 # ==================== GEOMETRI ==============================================
-W=62           # lebar isi kotak (tanpa 2 sudut)
+W=68           # lebar isi kotak (tanpa 2 sudut)
 
 g_top() {
   local ind="$1" inner="$2" i out
@@ -305,6 +317,7 @@ svc_state() {
 NOW=$(date +%s)
 declare -A U_NET=() U_IP=() U_AGE=() U_PORT=() U_NIP=() U_EXACT=() U_UNVER=()
 declare -A U_ALLIP=() U_ALLNET=() U_ALLAGE=() U_ALLPORT=() U_ALLCONF=()
+declare -A U_ON=() U_ALLSTATE=()   # jumlah sesi yang port-nya masih terbuka
 TOTAL=0; BADIP=0; OVER_USERS=""; GUESS_ONLY=0
 
 if [[ -s "${SESS}" ]]; then
@@ -315,11 +328,15 @@ if [[ -s "${SESS}" ]]; then
   # limit tetap dihitung per SUBNET di bawah.
   awk -F'\t' '{
       k = $1 "|" $2 "|" $3
-      if (($4 + 0) >= t[k]) { t[k] = $4 + 0; line[k] = $0 }
+      st = ($6 == "" || $6 == "on") ? 2 : 1
+      if (st > tr[k] || (st == tr[k] && ($4 + 0) >= t[k])) {
+        tr[k] = st; t[k] = $4 + 0; line[k] = $0
+      }
     } END { for (k in line) print line[k] }' "${SESS}" > "${TMP}" 2>/dev/null
 
-  while IFS=$'\t' read -r u ip port ts conf; do
+  while IFS=$'\t' read -r u ip port ts conf pstate; do
     [[ -z "${u}" ]] && continue
+    [[ -z "${pstate}" ]] && pstate="on"      # data lama: anggap aktif
     if ! is_valid_ipv4 "${ip}"; then BADIP=$((BADIP + 1)); continue; fi
     age=$(( NOW - ${ts:-0} )); (( age < 0 )) && age=0
     [[ "${conf:-guess}" != "exact" ]] && GUESS_ONLY=$((GUESS_ONLY + 1))
@@ -337,19 +354,31 @@ if [[ -s "${SESS}" ]]; then
     U_ALLAGE["${u}"]="${U_ALLAGE[${u}]:-}|$(human_age "${age}")"
     U_ALLPORT["${u}"]="${U_ALLPORT[${u}]:-}|${port}"
     U_ALLCONF["${u}"]="${U_ALLCONF[${u}]:-}|${conf:-guess}"
+    U_ALLSTATE["${u}"]="${U_ALLSTATE[${u}]:-}|${pstate}"
+    [[ "${pstate}" == "on" ]] && U_ON["${u}"]=$(( ${U_ON[${u}]:-0} + 1 ))
 
     TOTAL=$((TOTAL + 1))
   done < "${TMP}"
   rm -f "${TMP}"
 fi
 
-# hitung jumlah per user (subnet / ip) + status
-declare -A U_N=() U_LIM=() U_ST=()
+# hitung jumlah AKTIF per user (subnet / ip) + status.
+# Hanya sesi dengan state "on" yang dihitung, supaya user yang sudah
+# disconnect tidak terus dianggap online / melebihi limit.
+declare -A U_N=() U_LIM=() U_ST=() U_NETON=()
 for u in "${!U_IP[@]}"; do
+  U_NETON["${u}"]=""
+  IFS='|' read -r -a _nis <<< "${U_ALLNET[${u}]:-}"
+  IFS='|' read -r -a _sts <<< "${U_ALLSTATE[${u}]:-}"
+  for ((k=0; k<${#_nis[@]}; k++)); do
+    [[ -z "${_nis[k]}" ]] && continue
+    [[ "${_sts[k]:-on}" == "on" ]] || continue
+    U_NETON["${u}"]+=" ${_nis[k]}"
+  done
   if [[ "${BY}" == "ip" ]]; then
-    n=$(printf '%s' "${U_NET[${u}]}" | tr ' ' '\n' | grep -c .)
+    n=$(printf '%s' "${U_NETON[${u}]}" | tr ' ' '\n' | grep -c .)
   else
-    n=$(printf '%s' "${U_NET[${u}]}" | tr ' ' '\n' | grep . | sort -u | wc -l)
+    n=$(printf '%s' "${U_NETON[${u}]}" | tr ' ' '\n' | grep . | sort -u | wc -l)
   fi
   lim="$(limit_of "${u}")"
   U_N["${u}"]="${n}"; U_LIM["${u}"]="${lim}"
@@ -393,7 +422,8 @@ printf '\n'
 # ---------- KOTAK 2: daftar login ----------
 row_ink 0 2; t_hdr="${UI_LABEL}"
 g_top 0 "$W"
-g_box 0 "$W" "$(printf '%s%-15s %-15s %-9s %-5s %-5s %-5s%s' "${UI_LABEL}" USER 'IP PUBLIK' NETWORK MAX STAT UMUR "${UI_NC}")"
+g_box 0 "$W" "$(printf "%s%-${C_USER}s %-${C_IP}s %-${C_NET}s %-${C_MAX}s %-${C_STAT}s %-${C_AGE}s%s" \
+  "${UI_LABEL}" USER "IP PUBLIK" NETWORK MAX STAT UMUR "${UI_NC}")"
 g_sep 0 "$W"
 
 if (( ${#U_IP[@]} == 0 )); then
@@ -404,7 +434,11 @@ else
   for u in $ORDER; do
     row_ink "${idx}" "${total_rows}"; txtrow="${UI_TXT}"
     st="${U_ST[${u}]}"
-    if [[ "${st}" == "OVER" ]]; then
+    # Kalau semua sesi user ini sudah tutup (hanya tersisa data sementara),
+    # tampilkan OFF supaya jelas dia TIDAK sedang terhubung.
+    if (( ${U_ON[${u}]:-0} == 0 )); then
+      st="OFF"; stcol="${UI_MUTED}OFF${UI_NC}"
+    elif [[ "${st}" == "OVER" ]]; then
       stcol="${UI_BAD}${UI_BOLD}OVER${UI_NC}"
     else
       stcol="${UI_OK}OK${UI_NC}"
@@ -425,37 +459,49 @@ else
       conf_list+="${_confs[k]:-guess}|"; n_ip_u=$((n_ip_u + 1))
     done
 
-    ucell=$(printf '%-15s' "${u:0:15}")
+    ucell=$(printf "%-${C_USER}s" "${u:0:C_USER}")
     mx="${U_N[${u}]}/${U_LIM[${u}]}"
     [[ -n "${U_UNVER[${u}]:-}" ]] && mx="${mx}?"
-    maxcell=$(printf '%-5s' "${mx:0:5}")
-    pad=$(( 5 - ${#st} )); (( pad < 0 )) && pad=0
+    maxcell=$(printf "%-${C_MAX}s" "${mx:0:C_MAX}")
+    pad=$(( C_STAT - ${#st} )); (( pad < 0 )) && pad=0
     stcell="${stcol}$(printf '%*s' "${pad}" '')"
 
     # IP pertama ditampilkan di baris utama
     first_ip="${ip_list%%|*}"
-    first_net="${net_list%%|*}"
     first_age="${age_list%%|*}"
-    ipcell=$(printf '%-15s' "${first_ip:0:15}")
-    netcell=$(printf '%-9s' "$(net_disp "${first_ip}")")
-    agecell=$(printf '%-5s' "${first_age:0:5}")
+    ipcell=$(printf "%-${C_IP}s" "${first_ip:0:C_IP}")
+    netcell=$(printf "%-${C_NET}s" "$(net_disp "${first_ip}")")
+    agecell=$(printf "%-${C_AGE}s" "${first_age:0:C_AGE}")
     g_box 0 "$W" "${txtrow}${ucell} ${UI_MUTED}${ipcell}${UI_NC} ${UI_ACC2}${netcell}${UI_NC} ${UI_VAL}${maxcell}${UI_NC} ${stcell} ${UI_MUTED}${agecell}${UI_NC}"
 
-    # ----- kalau ada lebih dari satu IP, tampilkan SEMUA IP di sub-baris -----
-    # (termasuk bila subnetnya sama: user perlu tahu IP mana saja yang dipakai)
+    # ----- IP TAMBAHAN: tampilkan semua IP lain milik user ini -----
+    # IP pertama sudah tampil di baris utama, jadi sub-baris hanya berisi
+    # IP ke-2, ke-3, ... (tidak mengulang), dengan kolom yang sejajar.
     if (( n_ip_u > 1 )); then
       IFS='|' read -r -a _ipl  <<< "${ip_list}"
-      IFS='|' read -r -a _nxl  <<< "${net_list}"
       IFS='|' read -r -a _agl  <<< "${age_list}"
       IFS='|' read -r -a _cfl  <<< "${conf_list}"
-      for ((k=0; k<n_ip_u; k++)); do
+      IFS='|' read -r -a _stl  <<< "${U_ALLSTATE[${u}]:-}"
+      # awalan selebar kolom USER + 1 spasi, supaya IP di sub-baris tepat
+      # berada di bawah kolom "IP PUBLIK"
+      # indent (C_USER-1) spasi + "└ " = tepat selebar kolom USER + spasi
+      # pemisah, sehingga angka IP sub-baris lurus di bawah kolom IP PUBLIK.
+      sprefix=$(printf "%$(( C_USER - 1 ))s" ""; printf '└ ')
+      for ((k=1; k<n_ip_u; k++)); do
         sip="${_ipl[k]}"; [[ -z "${sip}" ]] && continue
-        sx="${_cfl[k]:-guess}"; [[ "${sx}" != "exact" ]] && sx="?" || sx="ok"
-        snet=$(printf '%-9s' "$(net_disp "${sip}")")
-        sage=$(printf '%-5s' "${agl[k]:0:5}")
-        mark="${UI_OK}ok${UI_NC}"
-        [[ "${sx}" == "?" ]] && mark="${UI_WARN}?${UI_NC} "
-        g_box 0 "$W" " ${UI_MUTED}└─ ip ${UI_VAL}$(printf '%-15s' "${sip:0:15}")${UI_NC} ${UI_ACC2}${snet}${UI_NC} ${mark} ${UI_MUTED}${sage}${UI_NC}"
+        sx="${_cfl[k]:-guess}"
+        sipad=$(printf "%-${C_IP}s" "${sip:0:C_IP}")
+        snet=$(printf "%-${C_NET}s" "$(net_disp "${sip}")")
+        sage=$(printf "%-${C_AGE}s" "${agl[k]:0:C_AGE}")
+        maxpad=$(printf "%-${C_MAX}s" "")
+        # status per IP: on = masih tersambung, off = sesi sudah putus
+        sstate="${_stl[k]:-on}"
+        if [[ "${sstate}" == "on" ]]; then
+          smark="${UI_OK}on${UI_NC}$(printf "%$(( C_STAT - 2 ))s" "")"
+        else
+          smark="${UI_MUTED}off${UI_NC}$(printf "%$(( C_STAT - 3 ))s" "")"
+        fi
+        g_box 0 "$W" "${UI_MUTED}${sprefix}${UI_VAL}${sipad}${UI_NC} ${UI_ACC2}${snet}${UI_NC} ${maxpad} ${smark} ${UI_MUTED}${sage}${UI_NC}"
       done
     fi
     idx=$((idx + 1))
@@ -510,8 +556,9 @@ else
 fi
 
 row_ink 0 5; d1="${UI_TXT}"
-row_ink 2 5; d2="${UI_TXT}"
-row_ink 4 5; d3="${UI_TXT}"
+row_ink 1 5; d2="${UI_TXT}"
+row_ink 3 5; d3="${UI_TXT}"
+row_ink 4 5; d4="${UI_TXT}"
 g_top 0 "$W"
 if [[ "$(svc_state)" == "active" ]]; then
   g_box 0 "$W" "${d1}tendang (vsip)${UI_NC}${UI_MUTED}  : ${UI_NC}${UI_OK}${UI_BOLD}active${UI_NC}"
@@ -520,10 +567,23 @@ else
 fi
 g_box 0 "$W" "${d2}port terpetakan${UI_NC}${UI_MUTED} : ${UI_NC}${UI_VAL}${MAP}${UI_NC}${UI_MUTED} dari ${UI_NC}${UI_VAL}${ACT}${UI_NC}${UI_MUTED} aktif (${UI_NC}${UI_VAL}${COV}%${UI_NC}${UI_MUTED})${UI_NC}"
 g_box 0 "$W" "${d2}sesi tanpa IP${UI_NC}${UI_MUTED}   : ${UI_NC}${UI_VAL}${UNMAPPED}${UI_NC}${UI_MUTED} (jalur lokal / sebelum service jalan)${UI_NC}"
+# zombie: sesi berstatus off yang socketnya MASIH ESTABLISHED di kernel
+ZOMB=0
+while IFS=$'\t' read -r zu zip zp zts zc zst; do
+  [[ -z "${zp}" ]] && continue
+  [[ "${zst:-on}" == "off" ]] || continue
+  ss -tn state established 2>/dev/null | grep -q "127.0.0.1:${zp} " && ZOMB=$((ZOMB + 1))
+done < "${SESS}" 2>/dev/null
+
 if (( BADIP > 0 )); then
   g_box 0 "$W" "${d3}data IP rusak${UI_NC}${UI_MUTED}   : ${UI_NC}${UI_WARN}${UI_BOLD}${BADIP}${UI_NC}${UI_MUTED} (dibersihkan otomatis)${UI_NC}"
 else
   g_box 0 "$W" "${d3}data IP rusak${UI_NC}${UI_MUTED}   : ${UI_NC}${UI_OK}${UI_BOLD}0${UI_NC}"
+fi
+if (( ZOMB > 0 )); then
+  g_box 0 "$W" "${d4}sesi zombie${UI_NC}${UI_MUTED}     : ${UI_NC}${UI_WARN}${UI_BOLD}${ZOMB}${UI_NC}${UI_MUTED} (klien hilang, tidak dihitung)${UI_NC}"
+else
+  g_box 0 "$W" "${d4}sesi zombie${UI_NC}${UI_MUTED}     : ${UI_NC}${UI_OK}${UI_BOLD}0${UI_NC}"
 fi
 if (( GUESS_ONLY > 0 )); then
   g_box 0 "$W" "${d3}data lama${UI_NC}${UI_MUTED}       : ${UI_NC}${UI_WARN}${GUESS_ONLY}${UI_NC}${UI_MUTED} belum pasti (tidak dihitung)${UI_NC}"
@@ -539,6 +599,9 @@ for ((i=1; i<=W; i++)); do out+="${UI_GRAD[i]}─"; done
 out+=" ${UI_NC}"
 printf '%s\n' "${out}"
 
+printf ' %s▸%s %sON%s%s = masih terhubung   %sOFF%s%s = sudah putus (data ditahan sebentar)%s\n' \
+  "${UI_ACC}" "${UI_NC}" "${UI_OK}" "${UI_NC}" "${UI_MUTED}" \
+  "${UI_MUTED}" "${UI_NC}" "${UI_MUTED}" "${UI_NC}"
 if (( GUESS_ONLY > 0 )); then
   printf ' %s▸%s %sMAX bertanda %s?%s%s = data belum terverifikasi (warisan versi lama).%s\n' \
     "${UI_WARN}" "${UI_NC}" "${UI_MUTED}" "${UI_WARN}" "${UI_NC}" "${UI_MUTED}" "${UI_NC}"

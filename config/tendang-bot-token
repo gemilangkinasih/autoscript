@@ -1,0 +1,46 @@
+#!/bin/bash
+# ============================================================================
+#  tendang-bot-token — pembaca token bot untuk tendang (khusus LOKAL)
+#
+#  Di server ini, token bot TIDAK disimpan di /etc/bot/.bot.db (file itu
+#  kosong). Token tersedia sebagai file terpisah di ~/telebotvpn/:
+#      tokentelebotserver   -> token bot utama
+#      idteleowner          -> chat id pemilik
+#
+#  Skrip ini mengubahnya menjadi format yang dibaca tendang:
+#      #bot# <TOKEN> <CHAT_ID>
+#
+#  PENTING: yang ditulis hanya /etc/tendang/bot.conf (file tendang sendiri).
+#  /etc/bot/.bot.db TIDAK disentuh, karena itu milik suite menu.
+# ============================================================================
+
+set -u
+
+SRC_DIR="${TENDANG_BOT_SRC:-}"
+if [ -z "$SRC_DIR" ]; then
+  for d in /root/telebotvpn "$HOME/telebotvpn"; do
+    [ -d "$d" ] && { SRC_DIR="$d"; break; }
+  done
+fi
+[ -n "$SRC_DIR" ] || { echo "folder token tidak ditemukan (set TENDANG_BOT_SRC)" >&2; exit 1; }
+OUT="${TENDANG_BOT_CONF:-/etc/tendang/bot.conf}"
+
+TOKEN_FILE="${SRC_DIR}/tokentelebotserver"
+CID_FILE="${SRC_DIR}/idteleowner"
+
+[ -r "$TOKEN_FILE" ] || { echo "token tidak ditemukan: $TOKEN_FILE" >&2; exit 1; }
+[ -r "$CID_FILE" ]   || { echo "chat id tidak ditemukan: $CID_FILE" >&2; exit 1; }
+
+token="$(tr -d ' \t\r\n' < "$TOKEN_FILE")"
+cid="$(tr -d ' \t\r\n' < "$CID_FILE")"
+
+# validasi bentuk token: <angka>:<base64-ish>
+[[ "$token" =~ ^[0-9]{6,}:[A-Za-z0-9_-]{20,}$ ]] || { echo "format token tidak valid" >&2; exit 1; }
+[[ "$cid" =~ ^-?[0-9]{5,}$ ]] || { echo "format chat id tidak valid" >&2; exit 1; }
+
+mkdir -p "$(dirname "$OUT")"
+umask 077
+printf '#bot# %s %s\n' "$token" "$cid" > "$OUT"
+chmod 600 "$OUT"
+
+echo "OK -> $OUT (token bot: $(curl -s --max-time 8 "https://api.telegram.org/bot${token}/getMe" | sed -n 's/.*"username":"\([^"]*\)".*/\1/p'))"
