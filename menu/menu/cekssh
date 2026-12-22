@@ -266,14 +266,25 @@ MODE="detect"; BY="subnet"
 [ -r "${CONF}" ] || { [ -r "${CONF_OLD}" ] && . "${CONF_OLD}" 2>/dev/null; }
 MODE="${IPLIMIT_MODE:-detect}"
 BY="${IPLIMIT_BY:-subnet}"
+PREFIX="${IPLIMIT_PREFIX:-16}"
 
 subnet_of() {
-  printf '%s' "$1" | awk -F. '{printf "%s.%s.0.0/16", $1, $2}'
+  local p="${PREFIX:-16}"
+  printf '%s' "$1" | awk -F. -v p="$p" '{
+    if (p >= 24)      printf "%s.%s.%s.0/24", $1, $2, $3
+    else if (p >= 16) printf "%s.%s.0.0/16", $1, $2
+    else              printf "%s.0.0.0/8", $1
+  }'
 }
 
 # bentuk pendek untuk kolom tabel: 140.213.x.x -> 140.213/16
 net_short() {
-  printf '%s' "$1" | awk -F. '{printf "%s.%s/16", $1, $2}'
+  local p="${PREFIX:-16}"
+  printf '%s' "$1" | awk -F. -v p="$p" '{
+    if (p >= 24)      printf "%s.%s.%s/24", $1, $2, $3
+    else if (p >= 16) printf "%s.%s/16", $1, $2
+    else              printf "%s/8", $1
+  }'
 }
 
 # kolom "jaringan": IPLIMIT_BY=ip -> tampilkan IP, subnet -> tampilkan /16
@@ -412,7 +423,7 @@ done
 g_top 0 "$W"
 g_box 0 "$W" "${banner}${UI_NC}"
 g_box 0 "$W" "${b1}Sumber${UI_NC}${UI_MUTED} : ${UI_NC}${UI_VAL}${SESS}${UI_NC}"
-g_box 0 "$W" "${b2}Limit${UI_NC}${UI_MUTED} : ${UI_NC}${UI_VAL}${BY}${UI_NC}${UI_MUTED} · mode ${UI_NC}${UI_VAL}${MODE}${UI_NC}${UI_MUTED} · service ${UI_NC}$(
+g_box 0 "$W" "${b2}Limit${UI_NC}${UI_MUTED} : ${UI_NC}${UI_VAL}${BY}/${PREFIX}${UI_NC}${UI_MUTED} · mode ${UI_NC}${UI_VAL}${MODE}${UI_NC}${UI_MUTED} · service ${UI_NC}$(
   if [[ "$(svc_state)" == "active" ]]; then printf '%s' "${UI_OK}${UI_BOLD}active${UI_NC}"; else printf '%s' "${UI_BAD}${UI_BOLD}MATI${UI_NC}"; fi
 )"
 g_bot 0 "$W"

@@ -1,0 +1,217 @@
+#!/bin/bash
+# ============================================================================
+#  tendang-kaji — PENCATAT DATA (read-only) untuk memilih /16 vs /24
+#
+#  Tujuan: mengumpulkan data nyata tanpa mengubah apa pun pada tendang,
+#  supaya keputusan "perketat limit" berbasis angka, bukan tebakan.
+#
+#  Yang dicatat (satu baris per menit):
+#    waktu, jumlah_user, jumlah_sesi, ip_unik, net16_unik, net24_unik,
+#    user_over16, user_over24     (user yang melebihi limitnya bila /16 atau /24)
+#
+#  TIDAK mengunci, TIDAK menulis ke state tendang, TIDAK menyentuh vsip.
+#
+#  Pemakaian:
+#    tendang-kaji start     # mulai pencatatan (jalan di latar belakang)
+#    tendang-kaji stop      # hentikan
+#    tendang-kaji status    # sudah berapa lama, berapa baris
+#    tendang-kaji laporan   # ringkasan + rekomendasi /16 vs /24
+#    tendang-kaji reset     # hapus data
+# ============================================================================
+
+SESS_DB="${TENDANG_SESS:-/var/lib/iplimit/sessions.tsv}"
+LIMIT_DIR="${TENDANG_LIMIT_DIR:-/etc/kyt/limit/ssh/ip}"
+OUT_DIR="${TENDANG_KAJI_DIR:-/var/lib/tendang-kaji}"
+OUT="$OUT_DIR/data.csv"
+PID_F="$OUT_DIR/pid"
+LOG_F="$OUT_DIR/kaji.log"
+DEFAULT_LIMIT="${TENDANG_DEFAULT_LIMIT:-2}"
+INTERVAL="${TENDANG_KAJI_INTERVAL:-60}"
+
+mkdir -p "$OUT_DIR" 2>/dev/null
+
+limit_of() {
+  local u="$1" v="$DEFAULT_LIMIT" t
+  if [ -f "$LIMIT_DIR/$u" ]; then
+    t="$(tr -cd '0-9' < "$LIMIT_DIR/$u" 2>/dev/null)"
+    [ -n "$t" ] && v="$t"
+    [ "$v" -eq 0 ] 2>/dev/null && v="$DEFAULT_LIMIT"
+  fi
+  printf '%s' "$v"
+}
+
+# ---- satu sampel ----
+sample() {
+  local now
+  now="$(date '+%F %T')"
+
+  # ambil baris yang benar-benar dihitung: state on (atau kosong=on), IP valid
+  local tmp
+  tmp="$(mktemp)"
+  awk -F'\t' '
+    $1 != "" && $2 ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/ {
+      if ($6 != "" && $6 != "on") next
+      n = split($2, o, ".")
+      print $1 "\t" $2 "\t" o[1] "." o[2] "\t" o[1] "." o[2] "." o[3]
+    }' "$SESS_DB" 2>/dev/null > "$tmp"
+
+  local nsess nuser nip n16 n24
+  nsess=$(wc -l < "$tmp")
+  nuser=$(cut -f1 "$tmp" | sort -u | grep -c .)
+  nip=$(cut -f2 "$tmp" | sort -u | grep -c .)
+  n16=$(cut -f3 "$tmp" | sort -u | grep -c .)
+  n24=$(cut -f4 "$tmp" | sort -u | grep -c .)
+
+  # berapa user yang akan OVER bila limitnya dihitung per /16 vs /24
+  local over16=0 over24=0 u n lim
+  while IFS= read -r u; do
+    [ -z "$u" ] && continue
+    lim="$(limit_of "$u")"
+    n=$(awk -F'\t' -v u="$u" '$1==u{print $3}' "$tmp" | sort -u | grep -c .)
+    [ "$n" -gt "$lim" ] && over16=$((over16 + 1))
+    n=$(awk -F'\t' -v u="$u" '$1==u{print $4}' "$tmp" | sort -u | grep -c .)
+    [ "$n" -gt "$lim" ] && over24=$((over24 + 1))
+  done < <(cut -f1 "$tmp" | sort -u)
+
+  rm -f "$tmp"
+
+  [ -s "$OUT" ] || echo "waktu,user,sesi,ip_unik,net16_unik,net24_unik,over16,over24" > "$OUT"
+  printf '%s,%s,%s,%s,%s,%s,%s,%s\n' \
+    "$now" "$nuser" "$nsess" "$nip" "$n16" "$n24" "$over16" "$over24" >> "$OUT"
+}
+
+# ---- daemon ----
+daemon() {
+  echo "$$" > "$PID_F"
+  trap 'rm -f "$PID_F"; echo "[$(date "+%F %T")] stop" >> "$LOG_F"; exit 0' INT TERM
+  echo "[$(date '+%F %T')] start interval=${INTERVAL}s" >> "$LOG_F"
+  while true; do
+    sample
+    # berhenti otomatis setelah 24 jam
+    if [ "${TENDANG_KAJI_MAX:-86400}" -gt 0 ] 2>/dev/null; then
+      first=$(head -2 "$OUT" 2>/dev/null | tail -1 | cut -d, -f1)
+      if [ -n "$first" ]; then
+        s1=$(date -d "$first" +%s 2>/dev/null || echo 0)
+        s2=$(date +%s)
+        if [ "$s1" -gt 0 ] && [ $((s2 - s1)) -ge "${TENDANG_KAJI_MAX:-86400}" ]; then
+          echo "[$(date '+%F %T')] selesai (durasi tercapai)" >> "$LOG_F"
+          rm -f "$PID_F"; exit 0
+        fi
+      fi
+    fi
+    sleep "$INTERVAL"
+  done
+}
+
+cmd_start() {
+  if [ -f "$PID_F" ] && kill -0 "$(cat "$PID_F" 2>/dev/null)" 2>/dev/null; then
+    echo "sudah berjalan (pid $(cat "$PID_F"))"
+    return 0
+  fi
+  setsid "$0" daemon >/dev/null 2>&1 &
+  sleep 1
+  echo "mulai mencatat -> $OUT (interval ${INTERVAL}s)"
+  cmd_status
+}
+
+cmd_stop() {
+  if [ -f "$PID_F" ]; then
+    kill "$(cat "$PID_F")" 2>/dev/null
+    rm -f "$PID_F"
+    echo "dihentikan"
+  else
+    echo "tidak sedang berjalan"
+  fi
+}
+
+cmd_status() {
+  if [ -f "$PID_F" ] && kill -0 "$(cat "$PID_F" 2>/dev/null)" 2>/dev/null; then
+    echo "status  : BERJALAN (pid $(cat "$PID_F"))"
+  else
+    echo "status  : berhenti"
+  fi
+  if [ -s "$OUT" ]; then
+    local n pertama terakhir
+    n=$(($(wc -l < "$OUT") - 1))
+    pertama=$(sed -n '2p' "$OUT" | cut -d, -f1)
+    terakhir=$(tail -1 "$OUT" | cut -d, -f1)
+    echo "sampel  : $n baris"
+    echo "mulai   : $pertama"
+    echo "terakhir: $terakhir"
+  else
+    echo "sampel  : (belum ada)"
+  fi
+}
+
+cmd_laporan() {
+  [ -s "$OUT" ] || { echo "belum ada data. jalankan: $0 start"; return 0; }
+
+  local n
+  n=$(($(wc -l < "$OUT") - 1))
+  echo "=================================================================="
+  echo " LAPORAN PEMANTAUAN (${n} sampel)"
+  echo "=================================================================="
+  awk -F, 'NR>1 {
+      u+=$2; s+=$3; ip+=$4; a+=$5; b+=$6; o16+=$7; o24+=$8; c++
+      if ($2>maxu) maxu=$2
+      if ($7>mx16) mx16=$7
+      if ($8>mx24) mx24=$8
+      if ($4>maxip) maxip=$4
+    } END {
+      if (c==0) { print "  tidak ada data"; exit }
+      printf "  rata-rata user aktif   : %.1f\n", u/c
+      printf "  puncak user aktif      : %d\n", maxu
+      printf "  rata-rata sesi         : %.1f\n", s/c
+      printf "  rata-rata IP unik      : %.1f  (puncak %d)\n", ip/c, maxip
+      printf "  rata-rata jaringan /16 : %.1f\n", a/c
+      printf "  rata-rata jaringan /24 : %.1f\n", b/c
+      print ""
+      printf "  user OVER bila /16     : rata2 %.2f, maks %d\n", o16/c, mx16
+      printf "  user OVER bila /24     : rata2 %.2f, maks %d\n", o24/c, mx24
+    }' "$OUT"
+  echo
+  echo "------------------------------------------------------------------"
+  echo " REKOMENDASI"
+  echo "------------------------------------------------------------------"
+  awk -F, 'NR>1 {o16+=$7; o24+=$8; c++} END {
+      if (c==0) exit
+      r16=o16/c; r24=o24/c
+      printf "  /16 : rata-rata %.2f user terdeteksi over\n", r16
+      printf "  /24 : rata-rata %.2f user terdeteksi over\n", r24
+      print ""
+      if (r16 < 0.05 && r24 < 0.05) {
+        print "  -> Keduanya menunjukkan hampir tidak ada pelanggaran."
+        print "     /16 lebih aman (tidak salah lock), tapi lemah mendeteksi."
+      } else if (r24 > r16 * 3 && r24 > 0.5) {
+        print "  -> /24 mendeteksi jauh lebih banyak daripada /16."
+        print "     Artinya /16 banyak meloloskan pelanggaran."
+        print "     Saran: pakai /24 dengan mode detect dulu untuk verifikasi."
+      } else {
+        print "  -> Selisih /16 dan /24 tidak besar."
+        print "     Saran: tetap /16 (paling aman dari salah lock)."
+      }
+    }' "$OUT"
+  echo
+  # contoh jam paling ramai
+  echo "  Jam paling ramai:"
+  awk -F, 'NR>1 {split($1,t," "); h=substr(t[2],1,2); s[h]+=$2; c[h]++}
+    END {for (k in s) printf "    %s:00  rata2 %.1f user\n", k, s[k]/c[k]}' "$OUT" \
+    | sort | head -5
+  echo "=================================================================="
+}
+
+cmd_reset() {
+  cmd_stop >/dev/null 2>&1
+  rm -f "$OUT" "$LOG_F"
+  echo "data dihapus"
+}
+
+case "${1:-status}" in
+  start|daemon) [ "$1" = "daemon" ] && daemon || cmd_start ;;
+  stop)    cmd_stop ;;
+  status)  cmd_status ;;
+  laporan|report) cmd_laporan ;;
+  reset)   cmd_reset ;;
+  sample)  sample && echo "1 sampel dicatat" ;;
+  *) echo "pemakaian: $0 {start|stop|status|laporan|reset|sample}" ;;
+esac
