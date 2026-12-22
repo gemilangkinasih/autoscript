@@ -1002,11 +1002,30 @@ print_success "Install Service Limit IP & Quota"
 
 function install_sshd() {
 print_install "Install SSHD"
+# pastikan paket server tersedia (image minimal kadang belum punya)
+apt-get install -y openssh-server >/dev/null 2>&1 || true
+# simpan konfigurasi asli sekali (untuk rollback bila sshd -t gagal)
+if [ -f /etc/ssh/sshd_config ] && [ ! -f /etc/ssh/sshd_config.bak ]; then
+  cp -f /etc/ssh/sshd_config /etc/ssh/sshd_config.bak
+fi
 wget -O /etc/ssh/sshd_config "${REPO}files/sshd"
 chmod 700 /etc/ssh/sshd_config
-/etc/init.d/ssh restart
-systemctl restart ssh
-/etc/init.d/ssh status
+# validasi dulu: kalau konfigurasi tidak valid, jangan restart (bisa terkunci)
+if /usr/sbin/sshd -t 2>/dev/null; then
+  # Ubuntu 24 kadang tidak membuat alias sshd.service -> buat bila belum ada
+  if [ ! -e /etc/systemd/system/sshd.service ] && [ -f /lib/systemd/system/ssh.service ]; then
+    ln -sf /lib/systemd/system/ssh.service /etc/systemd/system/sshd.service
+    systemctl daemon-reload
+  fi
+  systemctl enable ssh  >/dev/null 2>&1 || true
+  systemctl enable sshd >/dev/null 2>&1 || true
+  systemctl restart ssh 2>/dev/null || /etc/init.d/ssh restart || true
+  /etc/init.d/ssh status 2>/dev/null || systemctl status ssh --no-pager -l || true
+else
+  echo "[WARN] sshd_config dari repo tidak lolos 'sshd -t'; pakai konfigurasi lama"
+  [ -f /etc/ssh/sshd_config.bak ] && cp -f /etc/ssh/sshd_config.bak /etc/ssh/sshd_config
+  systemctl restart ssh 2>/dev/null || true
+fi
 print_success "Install SSHD" 
 }
 
