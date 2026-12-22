@@ -120,6 +120,9 @@ wget -q -O /usr/bin/tendang "${REPO}files/tendang" >/dev/null 2>&1
 mkdir -p /etc/sc-1forcr
 wget -q -O /etc/sc-1forcr/tema.sh "${REPO}config/sc-tema.sh" >/dev/null 2>&1
 chmod 644 /etc/sc-1forcr/tema.sh 2>/dev/null
+# versi script (dibaca welcome untuk VERSION SC)
+[ -f /etc/sc-1forcr/version ] || echo "v2.4-tokovpn" > /etc/sc-1forcr/version
+chmod 644 /etc/sc-1forcr/version 2>/dev/null
 
 # konfigurasi tendang punya file sendiri (tidak menumpang /etc/sc-1forcr).
 # Jangan ditimpa kalau sudah ada, supaya pengaturan pengguna tidak hilang.

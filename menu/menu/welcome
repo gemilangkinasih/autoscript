@@ -345,11 +345,12 @@ w_vless="37"
 w_trojan="31"
 w_total=$(( w_ssh + w_vmess + w_vless + w_trojan ))
 
+# nilai cadangan (hanya dipakai kalau load_real_data tidak jalan / file sumber tidak ada)
 w_version="v2.4-tokovpn"
-w_username="dummy-user"
+w_username="-"
 w_state="online"
-w_expired="2027-01-15"
-w_days="24"
+w_expired="-"
+w_days="-"
 
 w_today="1.24G"
 w_yesterday="3.10G"
@@ -513,8 +514,12 @@ load_real_data() {
   [ -z "${w_yesterday}" ] && w_yesterday="-"
   [ -z "${w_month}" ] && w_month="-"
 
-  # --- versi script
-  w_version="v2.4-tokovpn"
+  # --- versi script: baca file versi runtime kalau ada
+  if [ -r /etc/sc-1forcr/version ]; then
+    local _v
+    _v="$(head -1 /etc/sc-1forcr/version 2>/dev/null | tr -d ' \r\n')"
+    [ -n "${_v}" ] && w_version="${_v}"
+  fi
 }
 
 # --- box monitoring: bar pemakaian (format palet.sh)
