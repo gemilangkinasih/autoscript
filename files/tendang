@@ -6,65 +6,91 @@
 # ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
 # ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
 # ============================================================================
-#  tendang — Limit IP SSH (versi subnet-aware)
+#  tendang v3.1 — Limit IP SSH (DELTA-BASED, akurat per sesi baru)
 #
-#  Prinsip:
-#    1) IP ASLI diambil dari log ws (Cloudflare cf-connecting-ip) dan
-#       nginx (proxy_protocol) — bukan dari auth.log yang selalu 127.0.0.1.
-#    2) Yang dibatasi adalah SUBNET (/16 IPv4, /48 IPv6) supaya rotasi IP
-#       operator seluler TIDAK dianggap multi-device.
-#    3) IP dinormalisasi + grace period: IP sama dalam GRACE detik tidak dobel.
-#    4) Tindakan berjenjang:
-#         > limit  -> peringatan log
-#         3x       -> lock sementara 15 menit (at) + notif
-#         4x       -> lock permanen + notif
-#    5) Jalur raw SSH (haproxy :2222) belum membawa IP klien -> user seperti
-#       ini diberi penanda dan TIDAK dikunci (hindari salah tangkap).
+#  Masalah: auth.log mencatat login dari 127.0.0.1 karena ws/haproxy meneruskan
+#  koneksi secara lokal. IP asli pelanggan hanya muncul SEKALI di log ws saat
+#  handshake ("client: <IP>"). Jadi IP tidak bisa dicari belakangan; harus
+#  ditangkap pada saat handshake terjadi.
 #
-#  Konfigurasi (boleh via /etc/sc-1forcr/iplit.conf):
-#    IPLIMIT_INTERVAL=30      # detik antar siklus
-#    IPLIMIT_GRACE=90         # detik, IP sama tidak dihitung dobel
-#    IPLIMIT_MODE=subnet      # subnet | ip
-#    IPLIMIT_NOTIFY=1         # 1 = kirim Telegram bila bot dikonfigurasi
-#    IPLIMIT_LOGFILE=/var/log/iplimit-ssh.log
+#  Cara kerja:
+#    1) Polling pendek (default 2s):
+#         - baca baris BARU di log ws (delta) -> daftar IP klien baru
+#         - baca socket BARU ws->dropbear (ss) -> daftar port baru
+#         - pasangkan FIFO: port baru <-> IP baru, simpan permanen ke portip.tsv
+#    2) Sesi lama yang telanjur jalan tanpa IP DILEWATI (tidak ditebak),
+#       supaya tidak ada salah tangkap.
+#    3) Setiap IPLIMIT_EVAL detik: hitung per user dari data tersimpan.
+#       Pembanding = SUBNET (/16) supaya rotasi IP operator seluler aman.
+#    4) mode=detect  -> hanya log + notif (default, AMAN)
+#       mode=enforce -> lock berjenjang (3x: 15 menit, 4x: permanen)
+#
+#  Konfigurasi: /etc/sc-1forcr/iplit.conf
+#    IPLIMIT_MODE=detect
+#    IPLIMIT_BY=subnet
+#    IPLIMIT_POLL=2
+#    IPLIMIT_EVAL=30
+#    IPLIMIT_TTL=600
+#    IPLIMIT_NOTIFY=1
+#    IPLIMIT_DEVICE_AWARE=1   # 1 = satu subnet dihitung sekali walau banyak IP
 # ============================================================================
 
 CONF="/etc/sc-1forcr/iplit.conf"
 [ -r "$CONF" ] && . "$CONF"
 
-IPLIMIT_INTERVAL="${IPLIMIT_INTERVAL:-30}"
-IPLIMIT_GRACE="${IPLIMIT_GRACE:-90}"
-IPLIMIT_MODE="${IPLIMIT_MODE:-subnet}"
+IPLIMIT_MODE="${IPLIMIT_MODE:-detect}"
+IPLIMIT_BY="${IPLIMIT_BY:-subnet}"
+IPLIMIT_POLL="${IPLIMIT_POLL:-2}"
+IPLIMIT_EVAL="${IPLIMIT_EVAL:-30}"
+IPLIMIT_TTL="${IPLIMIT_TTL:-600}"
 IPLIMIT_NOTIFY="${IPLIMIT_NOTIFY:-1}"
-IPLIMIT_LOGFILE="${IPLIMIT_LOGFILE:-/var/log/iplimit-ssh.log}"
+IPLIMIT_LOG="${IPLIMIT_LOG:-/var/log/iplimit-ssh.log}"
+IPLIMIT_STATE="${IPLIMIT_STATE:-/var/lib/iplimit}"
+IPLIMIT_DEVICE_AWARE="${IPLIMIT_DEVICE_AWARE:-1}"
 
 LIMIT_DIR="/etc/kyt/limit/ssh/ip"
 DEFAULT_LIMIT=2
-LOG="/var/log/auth.log"
-[ -f "/var/log/secure" ] && LOG="/var/log/secure"
+AUTHLOG="/var/log/auth.log"
+[ -f "/var/log/secure" ] && AUTHLOG="/var/log/secure"
+
+SESS_DB="${IPLIMIT_STATE}/sessions.tsv"
+PORTIP_DB="${IPLIMIT_STATE}/portip.tsv"
+COUNT_DB="${IPLIMIT_STATE}/count.tsv"
+LOCK_DB="${IPLIMIT_STATE}/locked.tsv"
+SEEN_DB="${IPLIMIT_STATE}/seen-ip.tsv"
+LASTTS_F="${IPLIMIT_STATE}/last-ts"
+
+mkdir -p "$IPLIMIT_STATE" 2>/dev/null
+touch "$SESS_DB" "$PORTIP_DB" "$COUNT_DB" "$LOCK_DB" "$SEEN_DB" 2>/dev/null
+
+declare -A ACTIVE_PORT=()
+declare -A PORT_USER=()
+declare -A PORT_IP=()
 
 # ---------------------------------------------------------------------------
-# utilitas
+# util
 # ---------------------------------------------------------------------------
 log() {
-  printf '[%s] %s\n' "$(date '+%F %T')" "$*" >> "$IPLIMIT_LOGFILE" 2>/dev/null
-  printf '[%s] %s\n' "$(date '+%F %T')" "$*"
+  local line="[$(date '+%F %T')] $*"
+  printf '%s\n' "$line" >> "$IPLIMIT_LOG" 2>/dev/null
+  printf '%s\n' "$line"
 }
 
 subnet_of() {
-  local ip="$1"
-  case "$ip" in
-    *:*) printf '%s\n' "$ip" | awk -F: '{printf "%s:%s:%s::/48\n", $1,$2,$3}' ;;
-    *)   printf '%s\n' "$ip" | awk -F. '{printf "%s.%s.0.0/16\n", $1,$2}' ;;
+  case "$1" in
+    *:*) printf '%s\n' "$1" | awk -F: '{printf "%s:%s:%s::/48\n",$1,$2,$3}' ;;
+    *)   printf '%s\n' "$1" | awk -F. '{printf "%s.%s.0.0/16\n",$1,$2}' ;;
   esac
 }
 
-# objek pembanding: subnet (default) atau IP penuh
 key_of() {
-  if [ "$IPLIMIT_MODE" = "ip" ]; then printf '%s\n' "$1"; else subnet_of "$1"; fi
+  case "$IPLIMIT_BY" in
+    ip) printf '%s\n' "$1" ;;
+    *)  subnet_of "$1" ;;
+  esac
 }
 
-limit_of() {   # $1 user -> limit efektif
+limit_of() {
   local u="$1" v="$DEFAULT_LIMIT"
   if [ -f "${LIMIT_DIR}/${u}" ]; then
     v="$(tr -cd '0-9' < "${LIMIT_DIR}/${u}" 2>/dev/null)"
@@ -74,155 +100,300 @@ limit_of() {   # $1 user -> limit efektif
   printf '%s' "$v"
 }
 
-send_notif() {   # $1 user, $2 ip/subnet count, $3 limit, $4 aksi
-  [ "$IPLIMIT_NOTIFY" = "1" ] || return 0
-  [ -r /etc/bot/.bot.db ] || return 0
-  local chatid key url dom part flag
-  chatid=$(grep -E "^#bot# " /etc/bot/.bot.db | awk '{print $3}')
-  key=$(grep -E "^#bot# " /etc/bot/.bot.db | awk '{print $2}')
-  [ -z "$chatid" ] || [ -z "$key" ] && return 0
-  part=$(cut -d '.' -f1 /etc/xray/domain 2>/dev/null | tr '[:lower:]' '[:upper:]')
-  case "$part" in *SG*) flag="SG" ;; *) flag="ID" ;; esac
-  url="https://api.telegram.org/bot${key}/sendMessage"
-  curl -s --max-time 10 -d "chat_id=${chatid}" \
-    -d "parse_mode=html" \
-    -d "text=%F0%9F%9A%AB%20<b>Limit%20IP%20SSH</b>%0A<b>Server</b>%20%3A%20${part}%20(${flag})%0A<b>User</b>%20%3A%20${1}%0A<b>Objek</b>%20%3A%20${2}%20(%24{3}%20max)%0A<b>Aksi</b>%20%3A%20${4}" \
-    "$url" >/dev/null 2>&1
+# Cloudflare edge (bukan IP klien) — prefix resmi
+CF_NETS_V4=(
+  173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22
+  141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20
+  197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13
+  104.24.0.0/14 172.64.0.0/13 131.0.72.0/22
+)
+
+ip2int() {
+  local a b c d
+  IFS=. read -r a b c d <<< "$1"
+  [[ "$a" =~ ^[0-9]+$ && "$b" =~ ^[0-9]+$ && "$c" =~ ^[0-9]+$ && "$d" =~ ^[0-9]+$ ]] || { echo ""; return 1; }
+  echo $(( (a<<24) + (b<<16) + (c<<8) + d ))
+}
+
+is_cloudflare_ip() {
+  local ip="$1" i net base len mask ipn
+  case "$ip" in *:*) return 1 ;; esac
+  ipn="$(ip2int "$ip")"
+  [ -z "$ipn" ] && return 1
+  for net in "${CF_NETS_V4[@]}"; do
+    base="${net%/*}"; len="${net#*/}"
+    mask=$(( (0xFFFFFFFF << (32 - len)) & 0xFFFFFFFF ))
+    i="$(ip2int "$base")"
+    [ -z "$i" ] && continue
+    (( (ipn & mask) == (i & mask) )) && return 0
+  done
+  return 1
+}
+
+# ---------------------------------------------------------------------------
+# 1) PORT AKTIF (socket ws -> dropbear)
+# ---------------------------------------------------------------------------
+collect_ports() {
+  ACTIVE_PORT=()
+  local recv send local peer procs lport pid comm
+  while read -r recv send local peer procs; do
+    case "$local" in 127.0.0.1:*) ;; *) continue ;; esac
+    case "$peer" in 127.0.0.1:109|127.0.0.1:143) ;; *) continue ;; esac
+    lport="${local##*:}"
+    pid=$(printf '%s' "$procs" | grep -oP 'pid=\K[0-9]+' | head -1)
+    [ -z "$pid" ] && continue
+    comm=$(ps -o comm= -p "$pid" 2>/dev/null)
+    case "$comm" in ws|socat|nginx|haproxy) ;; *) continue ;; esac
+    ACTIVE_PORT["$lport"]=1
+  done < <(ss -tnp state established 2>/dev/null)
+}
+
+# ---------------------------------------------------------------------------
+# 2) USER per port (100% pasti dari auth.log)
+# ---------------------------------------------------------------------------
+collect_users() {
+  PORT_USER=()
+  local u p tmp
+  tmp="$(mktemp)"
+
+  # penting: JANGAN pakai 'tail -n 300' — auth.log dipenuhi percobaan login
+  # brute force, sehingga login pelanggan yang sebenarnya bisa tidak ikut.
+  # Ambil semua baris 'Password auth succeeded' / 'Accepted password' terakhir.
+  grep "Password auth succeeded" "$AUTHLOG" 2>/dev/null | tail -n 400 \
+    | sed -n "s/.*for '\([^']*\)'.*:\([0-9]\{1,5\}\)$/\1\t\2/p" >> "$tmp"
+
+  grep "Accepted password for" "$AUTHLOG" 2>/dev/null | tail -n 400 \
+    | sed -n 's/.*Accepted password for \([^ ]*\) from .* port \([0-9]\{1,5\}\).*/\1\t\2/p' >> "$tmp"
+
+  while IFS=$'\t' read -r u p; do
+    [ -n "$u" ] && [ -n "$p" ] && PORT_USER["$p"]="$u"
+  done < "$tmp"
+  rm -f "$tmp"
+}
+
+# ---------------------------------------------------------------------------
+# 3) DELTA: IP klien BARU dari log ws + port BARU dari ss -> pasangkan
+# ---------------------------------------------------------------------------
+delta_bind() {
+  local now last ip port
+  now=$(date +%s)
+  last=$(cat "$LASTTS_F" 2>/dev/null || echo 0)
+  [[ "$last" =~ ^[0-9]+$ ]] || last=0
+  if (( last == 0 )); then
+    echo "$now" > "$LASTTS_F"
+    return 0
+  fi
+
+  # --- IP baru dari log ws sejak 'last' ---
+  local -a new_ips=()
+  while IFS= read -r ip; do
+    [ -z "$ip" ] && continue
+    case "$ip" in 127.*|::1) continue ;; esac
+    case "$ip" in *:*) continue ;; esac
+    is_cloudflare_ip "$ip" && continue
+    new_ips+=("$ip")
+  done < <(
+    timeout 5 journalctl -u ws --since "@${last}" --no-pager -o cat 2>/dev/null \
+      | grep -o 'client: [0-9a-fA-F:.]*' | sed 's/^client: //'
+  )
+
+  # --- port yang BELUM punya IP di cache ---
+  local -a new_ports=()
+  while IFS= read -r port; do
+    [ -n "$port" ] && new_ports+=("$port")
+  done < <(
+    for p in "${!ACTIVE_PORT[@]}"; do
+      grep -qP "^${p}\t" "$PORTIP_DB" 2>/dev/null || echo "$p"
+    done | sort -n
+  )
+
+  local n=${#new_ports[@]} m=${#new_ips[@]} i=0
+  if (( n > 0 && m > 0 )); then
+    # pasangkan dari BELAKANG (paling baru) supaya tidak salah urut
+    local pi=$((n-1)) ii=$((m-1))
+    while (( pi >= 0 && ii >= 0 )); do
+      port="${new_ports[$pi]}"
+      ip="${new_ips[$ii]}"
+
+      # jangan beri IP yang sudah dipakai port lain (kecuali memang re-login
+      # di port SAMA — di luar cakupan di sini)
+      if ! grep -qP "\t${ip}$" "$PORTIP_DB" 2>/dev/null; then
+        printf '%s\t%s\n' "$port" "$ip" >> "$PORTIP_DB"
+        log "bind port=${port} ip=${ip}"
+        pi=$((pi-1)); ii=$((ii-1))
+      else
+        ii=$((ii-1))
+      fi
+    done
+  fi
+
+  echo "$now" > "$LASTTS_F"
+
+  tail -n 3000 "$PORTIP_DB" > "${PORTIP_DB}.tmp" 2>/dev/null && mv -f "${PORTIP_DB}.tmp" "$PORTIP_DB"
   return 0
 }
 
 # ---------------------------------------------------------------------------
-# kumpulan IP asli dari log ws & nginx (jendela = interval*10)
+# 4) SINKRON: gabungkan port aktif + user + IP tersimpan -> sessions.tsv
 # ---------------------------------------------------------------------------
-collect_ws_ips() {   # $1 = user, $2 = port sumber, $3 = epoch login
-  # ws log tidak menyebut user; korelasi: waktu login berdekatan (±5s)
-  local ep="$1" best_d=99 ip
-  while IFS= read -r line; do
-    ip=$(printf '%s' "$line" | grep -oP '(?<=client: )[0-9a-fA-F:.]+' | head -1)
+sync_sessions() {
+  PORT_IP=()
+  local p ip ts
+  while IFS=$'\t' read -r p ip _ts; do
+    [ -n "$p" ] && [ -n "$ip" ] && PORT_IP["$p"]="$ip"
+  done < "$PORTIP_DB"
+
+  local now cutoff n=0 u
+  now=$(date +%s)
+  cutoff=$(( now - IPLIMIT_TTL ))
+
+  # 1) sesi yang port-nya MASIH aktif -> catat (user dari auth.log)
+  : > "${SESS_DB}.new"
+  for p in "${!ACTIVE_PORT[@]}"; do
+    u="${PORT_USER[$p]:-}"
+    [ -z "$u" ] && continue
+    ip="${PORT_IP[$p]:-}"
     [ -z "$ip" ] && continue
-    case "$ip" in 127.*|::1) continue ;; esac
-    ts=$(printf '%s' "$line" | awk '{print $1" "$2" "$3}')
-    wep=$(date -d "$ts" +%s 2>/dev/null) || continue
-    d=$(( wep > ep ? wep - ep : ep - wep ))
-    if (( d < best_d && d <= 5 )); then best_d=$d; printf '%s' "$ip"; return 0; fi
-  done < <(journalctl -u ws --since "-3 min" --no-pager 2>/dev/null | grep 'client:')
-  return 1
-}
-
-collect_nginx_ips() {  # $1 = epoch login
-  local ep="$1" best_d=99 ip ts wep d
-  while IFS= read -r line; do
-    ip=$(printf '%s' "$line" | awk -F'[][]| ' '{print $4}')
-    case "$ip" in ''|*[!0-9a-fA-F:.]*) continue ;; esac
-    case "$ip" in 127.*|::1) continue ;; esac
-    ts=$(printf '%s' "$line" | grep -oP '^\[\K[^]]+')
-    wep=$(date -d "$ts" +%s 2>/dev/null) || continue
-    d=$(( wep > ep ? wep - ep : ep - wep ))
-    if (( d < best_d && d <= 5 )); then best_d=$d; printf '%s' "$ip"; return 0; fi
-  done < <(tail -800 /var/log/nginx/access.log 2>/dev/null)
-  return 1
-}
-
-# ---------------------------------------------------------------------------
-# siklus utama
-# ---------------------------------------------------------------------------
-log "start (mode=${IPLIMIT_MODE}, interval=${IPLIMIT_INTERVAL}s, grace=${IPLIMIT_GRACE}s)"
-
-while true; do
-  # user valid (punya home, bukan sistem)
-  mapfile -t USERS < <(awk -F: '$3>=1000 && $1!="nobody" {print $1}' /etc/passwd)
-
-  declare -A U_KEYTIME=()   # "user|objek" -> last epoch
-  declare -A U_RAWIP=()     # user -> daftar IP mentah
-
-  # --- sesi aktif: port -> user (untuk memastikan user dari port)
-  declare -A PORT2USER=()
-  while read -r recv send local peer procs; do
-    case "$local" in *:2222|*:22|*:109|*:143) ;; *) continue ;; esac
-    pid=$(printf '%s' "$procs" | grep -oP 'pid=\K[0-9]+' | head -1)
-    [ -z "$pid" ] && continue
-    u=$(ps -o user= -p "$pid" 2>/dev/null | tr -d ' ')
-    [ -z "$u" ] || [ "$u" = "root" ] && continue
-    PORT2USER["${peer##*:}"]="$u"
-  done < <(ss -tnp state established 2>/dev/null)
-
-  # --- baca login terbaru dari auth.log
-  while IFS= read -r line; do
-    u=$(printf '%s' "$line" | grep -oP "for '\K[^']+")
-    p=$(printf '%s' "$line" | grep -oP ':([0-9]+)$' | tr -d ':')
-    [ -z "$u" ] || [ -z "$p" ] && continue
-    ts=$(printf '%s' "$line" | awk '{print $1" "$2" "$3}')
-    ep=$(date -d "$ts" +%s 2>/dev/null) || continue
-    [ -n "${PORT2USER[$p]:-}" ] && u="${PORT2USER[$p]}"
-
-    ip=$(collect_ws_ips "$ep") || ip=$(collect_nginx_ips "$ep")
-    if [ -z "$ip" ]; then
-      # jalur raw SSH: tidak bisa dipastikan -> lewati (jangan salah kunci)
-      continue
-    fi
-
-    k="$(key_of "$ip")"
-    U_KEYTIME["$u|$k"]="$ep"
-    U_RAWIP["$u"]+="$ip "
-  done < <(grep "Password auth succeeded" "$LOG" 2>/dev/null | tail -300)
-
-  while IFS= read -r line; do
-    u=$(printf '%s' "$line" | awk '{print $11}')
-    p=$(printf '%s' "$line" | awk '{for(i=1;i<=NF;i++) if($i=="port") print $(i+1)}')
-    [ -z "$u" ] || [ -z "$p" ] && continue
-    id "$u" >/dev/null 2>&1 || continue
-    ts=$(printf '%s' "$line" | awk '{print $1" "$2" "$3}')
-    ep=$(date -d "$ts" +%s 2>/dev/null) || continue
-    [ -n "${PORT2USER[$p]:-}" ] && u="${PORT2USER[$p]}"
-
-    ip=$(collect_ws_ips "$ep") || ip=$(collect_nginx_ips "$ep")
-    [ -z "$ip" ] && continue
-
-    k="$(key_of "$ip")"
-    U_KEYTIME["$u|$k"]="$ep"
-    U_RAWIP["$u"]+="$ip "
-  done < <(grep "Accepted password for" "$LOG" 2>/dev/null | tail -300)
-
-  # --- evaluasi per user
-  NOW=$(date +%s)
-  for u in "${USERS[@]}"; do
-    declare -A seen=()
-    n_cur=0
-    for key in "${!U_KEYTIME[@]}"; do
-      ku="${key%%|*}"; ko="${key#*|}"
-      [ "$ku" = "$u" ] || continue
-      ep="${U_KEYTIME[$key]}"
-      # grace: lewati bila terlalu lama
-      (( NOW - ep > IPLIMIT_GRACE * 20 )) && continue
-      [ -n "${seen[$ko]:-}" ] || { seen["$ko"]=1; n_cur=$((n_cur+1)); }
-    done
-    [ "$n_cur" -eq 0 ] && continue
-
-    lim="$(limit_of "$u")"
-    if (( n_cur > lim )); then
-      cnt_file="/tmp/iplimit-count-${u}"
-      c=0
-      [ -f "$cnt_file" ] && c=$(cat "$cnt_file" 2>/dev/null)
-      c=$((c+1)); echo "$c" > "$cnt_file"
-
-      rawips=$(printf '%s' "${U_RAWIP[$u]}" | tr ' ' '\n' | grep -v '^$' | sort -u | tr '\n' ' ')
-      log "OVER user=$u objek=$n_cur limit=$lim (ke-$c) ip=[$rawips]"
-
-      if (( c == 3 )); then
-        passwd -l "$u" >/dev/null 2>&1
-        echo "unlocklimitip ssh $u" | at now + 15 minutes >/dev/null 2>&1
-        send_notif "$u" "$n_cur" "$lim" "lock 15 menit"
-        log "LOCK15 user=$u"
-      elif (( c >= 4 )); then
-        passwd -l "$u" >/dev/null 2>&1
-        send_notif "$u" "$n_cur" "$lim" "lock permanen"
-        log "LOCKPERM user=$u"
-      fi
-    else
-      rm -f "/tmp/iplimit-count-${u}" 2>/dev/null
-    fi
-    unset seen
+    printf '%s\t%s\t%s\t%s\n' "$u" "$ip" "$p" "$now" >> "${SESS_DB}.new"
+    n=$((n+1))
   done
 
-  sleep "$IPLIMIT_INTERVAL"
+  # 2) port yang sudah tutup tapi punya pasangan IP: tetap simpan selama TTL
+  #    (supaya hitungan tidak langsung hilang saat user reconnect)
+  local prev_user prev_ip prev_port prev_ts
+  if [ -f "$SESS_DB" ]; then
+    while IFS=$'\t' read -r prev_user prev_ip prev_port prev_ts; do
+      [ -z "$prev_user" ] && continue
+      [ -z "$prev_ip" ] && continue
+      [ "${prev_ts:-0}" -ge "$cutoff" ] || continue
+      # jangan dobel kalau port masih aktif (sudah ditulis di langkah 1)
+      [ -n "${ACTIVE_PORT[$prev_port]:-}" ] && continue
+      printf '%s\t%s\t%s\t%s\n' "$prev_user" "$prev_ip" "$prev_port" "$prev_ts" >> "${SESS_DB}.new"
+      n=$((n+1))
+    done < "$SESS_DB"
+  fi
+
+  # dedup: user|ip -> timestamp terbaru
+  awk -F'\t' '{k=$1"|"$2; if($4+0>=t[k]){t[k]=$4+0; line[k]=$0}} END{for(k in line) print line[k]}' \
+    "${SESS_DB}.new" > "${SESS_DB}.tmp" 2>/dev/null
+  mv -f "${SESS_DB}.tmp" "$SESS_DB" 2>/dev/null || : > "$SESS_DB"
+  rm -f "${SESS_DB}.new"
+  return 0
+}
+
+# ---------------------------------------------------------------------------
+# 5) EVALUASI LIMIT
+# ---------------------------------------------------------------------------
+notify() {  # $1 user $2 n $3 limit $4 aksi
+  [ "$IPLIMIT_NOTIFY" = "1" ] || return 0
+  [ -r /etc/bot/.bot.db ] || return 0
+  local cid key dom part flag
+  cid=$(grep -E "^#bot# " /etc/bot/.bot.db | awk '{print $3}')
+  key=$(grep -E "^#bot# " /etc/bot/.bot.db | awk '{print $2}')
+  [ -z "$cid" ] && return 0
+  [ -z "$key" ] && return 0
+  part=$(cut -d. -f1 /etc/xray/domain 2>/dev/null | tr '[:lower:]' '[:upper:]')
+  case "$part" in *SG*) flag="SG" ;; *) flag="ID" ;; esac
+  curl -s --max-time 8 "https://api.telegram.org/bot${key}/sendMessage" \
+    --data-urlencode "chat_id=${cid}" \
+    --data-urlencode "parse_mode=HTML" \
+    --data-urlencode "text=🚫 <b>Limit IP SSH</b>
+Server : ${part} (${flag})
+User   : ${1}
+Jumlah : ${2} (maks ${3})
+Aksi   : ${4}" >/dev/null 2>&1
+  return 0
+}
+
+evaluate() {
+  local now cutoff
+  now=$(date +%s)
+  cutoff=$(( now - IPLIMIT_TTL ))
+
+  declare -A U_KEYS=() U_IPS=()
+  local u ip p ts k
+  while IFS=$'\t' read -r u ip p ts; do
+    [ -z "$u" ] && continue
+    [ -z "$ip" ] && continue
+    [ "${ts:-0}" -ge "$cutoff" ] || continue
+    k="$(key_of "$ip")"
+    U_KEYS["$u"]="${U_KEYS[$u]:-} $k"
+    U_IPS["$u"]="${U_IPS[$u]:-} $ip"
+  done < "$SESS_DB"
+
+  local users
+  users=$(printf '%s\n' "${!U_KEYS[@]}" 2>/dev/null | grep . | sort -u)
+
+  for u in $users; do
+    local n nip nsub lim c nf last
+    nsub=$(printf '%s' "${U_KEYS[$u]}" | tr ' ' '\n' | grep . | sort -u | wc -l)
+    nip=$(printf '%s' "${U_IPS[$u]}" | tr ' ' '\n' | grep . | sort -u | wc -l)
+    lim="$(limit_of "$u")"
+
+    if [ "$IPLIMIT_BY" = "ip" ]; then n="$nip"; else n="$nsub"; fi
+
+    if (( n > lim )); then
+      c=$(awk -F'\t' -v u="$u" '$1==u{print $2}' "$COUNT_DB" 2>/dev/null | tail -1)
+      [ -z "$c" ] && c=0
+      c=$((c+1))
+      grep -v -P "^\Q${u}\E\t" "$COUNT_DB" > "${COUNT_DB}.tmp" 2>/dev/null
+      printf '%s\t%s\n' "$u" "$c" >> "${COUNT_DB}.tmp"
+      mv -f "${COUNT_DB}.tmp" "$COUNT_DB" 2>/dev/null
+
+      log "OVER user=${u} n=${n} limit=${lim} ip=${nip} subnet=${nsub} hit=${c} mode=${IPLIMIT_MODE}"
+
+      if [ "$IPLIMIT_MODE" = "enforce" ]; then
+        if (( c >= 4 )); then
+          if ! passwd -S "$u" 2>/dev/null | grep -q '^[^:]*: L '; then
+            passwd -l "$u" >/dev/null 2>&1
+            printf '%s\t%s\n' "$u" "$now" >> "$LOCK_DB"
+            notify "$u" "$n" "$lim" "lock permanen"
+            log "LOCK-PERM user=${u}"
+          fi
+        elif (( c == 3 )); then
+          passwd -l "$u" >/dev/null 2>&1
+          echo "unlocklimitip ssh $u" | at now + 15 minutes >/dev/null 2>&1
+          notify "$u" "$n" "$lim" "lock 15 menit"
+          log "LOCK-15M user=${u}"
+        fi
+      else
+        nf="${IPLIMIT_STATE}/notified-${u}"
+        last=0
+        [ -f "$nf" ] && last=$(cat "$nf" 2>/dev/null || echo 0)
+        if (( now - last >= 600 )); then
+          notify "$u" "$n" "$lim" "deteksi (belum dikunci)"
+          echo "$now" > "$nf"
+        fi
+      fi
+    else
+      grep -v -P "^\Q${u}\E\t" "$COUNT_DB" > "${COUNT_DB}.tmp" 2>/dev/null
+      mv -f "${COUNT_DB}.tmp" "$COUNT_DB" 2>/dev/null
+      rm -f "${IPLIMIT_STATE}/notified-${u}" 2>/dev/null
+    fi
+  done
+}
+
+# ---------------------------------------------------------------------------
+# MAIN
+# ---------------------------------------------------------------------------
+log "start v3.1 mode=${IPLIMIT_MODE} by=${IPLIMIT_BY} poll=${IPLIMIT_POLL}s eval=${IPLIMIT_EVAL}s ttl=${IPLIMIT_TTL}s"
+
+trap 'log "stop (signal)"; exit 0' INT TERM
+
+# inisialisasi penanda waktu (mulai dari sekarang, jangan menebak masa lalu)
+date +%s > "$LASTTS_F"
+
+last_eval=0
+while true; do
+  collect_ports
+  collect_users
+  delta_bind
+  sync_sessions
+
+  now=$(date +%s)
+  if (( now - last_eval >= IPLIMIT_EVAL )); then
+    evaluate
+    last_eval=$now
+  fi
+  sleep "$IPLIMIT_POLL"
 done
