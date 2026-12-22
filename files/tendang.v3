@@ -1,0 +1,531 @@
+#!/bin/bash
+# ████████╗░█████╗░██╗░░██╗░█████╗░██╗░░░██╗██████╗░███╗░░██╗
+# ╚══██╔══╝██╔══██╗██║░██╔╝██╔══██╗██║░░░██║██╔══██╗████╗░██║
+# ░░░██║░░░██║░░██║█████═╝░██║░░██║╚██╗░██╔╝██████╔╝██╔██╗██║
+# ░░░██║░░░██║░░██║██╔═██╗░██║░░██║░╚████╔╝░██╔═══╝░██║╚████║
+# ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
+# ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
+# ============================================================================
+#  tendang v3.2 — Limit IP SSH (EXACT-ONLY, tanpa menebak)
+#
+#  Latar belakang (kenapa versi lama bisa salah):
+#    auth.log mencatat login dari 127.0.0.1 karena ws/haproxy meneruskan
+#    koneksi secara lokal. IP asli pelanggan hanya muncul di log ws pada saat
+#    handshake ("client: <IP>"), dan ws TIDAK mencatat nomor port lokal yang
+#    dipakainya untuk menghubungi dropbear. Jadi hubungan IP <-> port hanya
+#    bisa diketahui dari KEBETULAN WAKTU.
+#
+#  Aturan v3.2 (penting):
+#    1) Sebuah port HANYA dipasangkan dengan IP kalau dalam satu jendela poll
+#       ada TEPAT SATU port baru dan TEPAT SATU IP baru. Kalau lebih, datanya
+#       ambigu -> DILEWATI (dicatat di log), tidak ditebak.
+#    2) Data yang tersimpan diberi label keyakinan:
+#         exact = hasil aturan (1)
+#         guess = warisan versi lama (TIDAK dihitung untuk pelanggaran)
+#    3) Pemetaan port dibuang begitu portnya tutup, karena OS bisa memberikan
+#       nomor port yang sama ke user lain (sumber utama salah pasang).
+#    4) IP divalidasi ketat IPv4 4 oktet 0-255. Ini menolak "2400" yang
+#       muncul karena ws memotong alamat IPv6 saat mencetak log.
+#    5) IPv6 dilewati (log ws memotong alamatnya, jadi tidak bisa dipakai
+#       untuk menghitung subnet dengan benar).
+#    6) Pembanding limit = SUBNET (/16), supaya rotasi IP operator seluler
+#       tidak dianggap multi-device.
+#
+#  Mode:
+#    detect  -> hanya catat + notifikasi (default, AMAN, tidak mengunci)
+#    enforce -> kunci berjenjang (3x: 15 menit, 4x: permanen)
+#
+#  Konfigurasi: /etc/sc-1forcr/iplit.conf
+#    IPLIMIT_MODE=detect
+#    IPLIMIT_BY=subnet
+#    IPLIMIT_POLL=1
+#    IPLIMIT_EVAL=30
+#    IPLIMIT_TTL=600            # umur sesi AKTIF
+#    IPLIMIT_CLOSED_TTL=90      # umur sesi yang port-nya sudah tutup
+#    IPLIMIT_NOTIFY=1
+#    IPLIMIT_REQUIRE_EXACT=1    # 1 = hanya data 'exact' dihitung (disarankan)
+#    IPLIMIT_PENDING_TTL=5      # umur antrean handshake (detik)
+# ============================================================================
+
+CONF="/etc/sc-1forcr/iplit.conf"
+[ -r "$CONF" ] && . "$CONF"
+
+IPLIMIT_MODE="${IPLIMIT_MODE:-detect}"
+IPLIMIT_BY="${IPLIMIT_BY:-subnet}"
+IPLIMIT_POLL="${IPLIMIT_POLL:-1}"
+IPLIMIT_EVAL="${IPLIMIT_EVAL:-30}"
+IPLIMIT_TTL="${IPLIMIT_TTL:-600}"
+IPLIMIT_CLOSED_TTL="${IPLIMIT_CLOSED_TTL:-90}"
+IPLIMIT_NOTIFY="${IPLIMIT_NOTIFY:-1}"
+IPLIMIT_REQUIRE_EXACT="${IPLIMIT_REQUIRE_EXACT:-1}"
+IPLIMIT_PENDING_TTL="${IPLIMIT_PENDING_TTL:-5}"   # umur antrean handshake
+IPLIMIT_LOG="${IPLIMIT_LOG:-/var/log/iplimit-ssh.log}"
+IPLIMIT_STATE="${IPLIMIT_STATE:-/var/lib/iplimit}"
+
+LIMIT_DIR="/etc/kyt/limit/ssh/ip"
+DEFAULT_LIMIT=2
+AUTHLOG="/var/log/auth.log"
+[ -f "/var/log/secure" ] && AUTHLOG="/var/log/secure"
+
+SESS_DB="${IPLIMIT_STATE}/sessions.tsv"
+PORTIP_DB="${IPLIMIT_STATE}/portip.tsv"
+COUNT_DB="${IPLIMIT_STATE}/count.tsv"
+LOCK_DB="${IPLIMIT_STATE}/locked.tsv"
+LASTTS_F="${IPLIMIT_STATE}/last-ts"
+PREVPORT_F="${IPLIMIT_STATE}/prev-ports"
+PENDING_DB="${IPLIMIT_STATE}/pending.tsv"
+
+mkdir -p "$IPLIMIT_STATE" 2>/dev/null
+touch "$SESS_DB" "$PORTIP_DB" "$COUNT_DB" "$LOCK_DB" "$PENDING_DB" 2>/dev/null
+
+declare -A ACTIVE_PORT=()
+declare -A PORT_USER=()
+declare -A PORT_IP=()
+declare -A PORT_CONF=()
+declare -A PREV_PORT=()
+
+# ---------------------------------------------------------------------------
+# util
+# ---------------------------------------------------------------------------
+log() {
+  local line="[$(date '+%F %T')] $*"
+  printf '%s\n' "$line" >> "$IPLIMIT_LOG" 2>/dev/null
+  printf '%s\n' "$line"
+}
+
+# validasi IPv4 ketat: 4 oktet numerik 0-255 (menolak "2400", "1.2", dll)
+is_valid_ipv4() {
+  local ip="$1" o v
+  [[ "$ip" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || return 1
+  IFS=. read -r -a o <<< "$ip"
+  for v in "${o[@]}"; do
+    [[ "$v" =~ ^[0-9]+$ ]] || return 1
+    (( 10#$v >= 0 && 10#$v <= 255 )) || return 1
+  done
+  return 0
+}
+
+subnet_of() {
+  printf '%s\n' "$1" | awk -F. '{printf "%s.%s.0.0/16", $1, $2}'
+}
+
+key_of() {
+  case "$IPLIMIT_BY" in
+    ip) printf '%s\n' "$1" ;;
+    *)  subnet_of "$1" ;;
+  esac
+}
+
+limit_of() {
+  local u="$1" v="$DEFAULT_LIMIT" t
+  if [ -f "${LIMIT_DIR}/${u}" ]; then
+    t="$(tr -cd '0-9' < "${LIMIT_DIR}/${u}" 2>/dev/null)"
+    [ -n "$t" ] && v="$t"
+    [ "$v" -eq 0 ] 2>/dev/null && v="$DEFAULT_LIMIT"
+  fi
+  printf '%s' "$v"
+}
+
+# Cloudflare edge (bukan IP klien) — prefix resmi
+CF_NETS_V4=(
+  173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22
+  141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20
+  197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13
+  104.24.0.0/14 172.64.0.0/13 131.0.72.0/22
+)
+
+ip2int() {
+  local a b c d
+  IFS=. read -r a b c d <<< "$1"
+  echo $(( (10#$a << 24) + (10#$b << 16) + (10#$c << 8) + 10#$d ))
+}
+
+is_cloudflare_ip() {
+  local ip="$1" i net base len mask ipn
+  is_valid_ipv4 "$ip" || return 1
+  ipn="$(ip2int "$ip")"
+  for net in "${CF_NETS_V4[@]}"; do
+    base="${net%/*}"; len="${net#*/}"
+    mask=$(( (0xFFFFFFFF << (32 - len)) & 0xFFFFFFFF ))
+    i="$(ip2int "$base")"
+    (( (ipn & mask) == (i & mask) )) && return 0
+  done
+  return 1
+}
+
+# ---------------------------------------------------------------------------
+# 1) PORT AKTIF (socket ws -> dropbear) — 100% pasti dari kernel
+# ---------------------------------------------------------------------------
+collect_ports() {
+  ACTIVE_PORT=()
+  local recv send local peer procs lport pid comm
+  while read -r recv send local peer procs; do
+    case "$local" in 127.0.0.1:*) ;; *) continue ;; esac
+    case "$peer" in 127.0.0.1:109|127.0.0.1:143) ;; *) continue ;; esac
+    lport="${local##*:}"
+    pid=$(printf '%s' "$procs" | grep -oP 'pid=\K[0-9]+' | head -1)
+    [ -z "$pid" ] && continue
+    comm=$(ps -o comm= -p "$pid" 2>/dev/null)
+    case "$comm" in ws|socat|nginx|haproxy|dropbear) ;; *) continue ;; esac
+    ACTIVE_PORT["$lport"]=1
+  done < <(ss -tnp state established 2>/dev/null)
+}
+
+# ---------------------------------------------------------------------------
+# 2) USER per port (100% pasti dari auth.log)
+# ---------------------------------------------------------------------------
+collect_users() {
+  PORT_USER=()
+  local u p tmp
+  tmp="$(mktemp)"
+
+  # JANGAN pakai 'tail -n 300': auth.log penuh percobaan brute force sehingga
+  # login pelanggan yang sebenarnya bisa tidak ikut terambil.
+  grep "Password auth succeeded" "$AUTHLOG" 2>/dev/null | tail -n 500 \
+    | sed -n "s/.*for '\([^']*\)'.*:\([0-9]\{1,5\}\)$/\1\t\2/p" >> "$tmp"
+
+  grep "Accepted password for" "$AUTHLOG" 2>/dev/null | tail -n 500 \
+    | sed -n 's/.*Accepted password for \([^ ]*\) from .* port \([0-9]\{1,5\}\).*/\1\t\2/p' >> "$tmp"
+
+  while IFS=$'\t' read -r u p; do
+    [ -n "$u" ] && [ -n "$p" ] && PORT_USER["$p"]="$u"
+  done < "$tmp"
+  rm -f "$tmp"
+}
+
+# ---------------------------------------------------------------------------
+# 3) PASANGKAN port <-> IP — hanya kalau TEPAT SATU : SATU
+# ---------------------------------------------------------------------------
+bind_exact() {
+  local now last ip p
+  now=$(date +%s)
+  last=$(cat "$LASTTS_F" 2>/dev/null || echo 0)
+  [[ "$last" =~ ^[0-9]+$ ]] || last=0
+
+  # snapshot port sebelumnya
+  PREV_PORT=()
+  if [ -f "$PREVPORT_F" ]; then
+    while IFS= read -r p; do [ -n "$p" ] && PREV_PORT["$p"]=1; done < "$PREVPORT_F"
+  fi
+
+  # ----- pertama kali jalan: catat baseline, jangan menebak masa lalu -----
+  if (( last == 0 )); then
+    echo "$now" > "$LASTTS_F"
+    printf '%s\n' "${!ACTIVE_PORT[@]}" > "$PREVPORT_F"
+    : > "$PENDING_DB"
+    return 0
+  fi
+
+  # ----- IP dari log ws sejak 'last' -----
+  local -a seen_ips=()
+  local n_v6=0 n_bad=0 n_cf=0 n_local=0
+  while IFS= read -r ip; do
+    [ -z "$ip" ] && continue
+    case "$ip" in
+      127.*|10.*|192.168.*|::1) n_local=$((n_local+1)); continue ;;
+      *:*)                      n_v6=$((n_v6+1));    continue ;;  # IPv6: ws memotong alamat -> tidak bisa dipakai
+    esac
+    if ! is_valid_ipv4 "$ip"; then n_bad=$((n_bad+1)); continue; fi
+    is_cloudflare_ip "$ip" && { n_cf=$((n_cf+1)); continue; }
+    seen_ips+=("$ip")
+  done < <(
+    timeout 5 journalctl -u ws --since "@${last}" --no-pager -o cat 2>/dev/null \
+      | grep -o 'client: [0-9a-fA-F:.]*' | sed 's/^client: //'
+  )
+
+  # ----- handshake baru masuk ANTREAN (pending) -----
+  # Handshake di log ws dan pembukaan port di ss tidak selalu terjadi pada
+  # poll yang sama. Yang belum dapat pasangan DITUNDA, bukan dibuang.
+  local n_new_hs=0
+  for ip in "${seen_ips[@]}"; do
+    printf '%s\t%s\n' "$now" "$ip" >> "$PENDING_DB"
+    n_new_hs=$((n_new_hs+1))
+  done
+
+  # ----- port baru = ada di ACTIVE_PORT tapi tidak ada di snapshot lama -----
+  local -a new_ports=()
+  for p in "${!ACTIVE_PORT[@]}"; do
+    [ -n "${PREV_PORT[$p]:-}" ] && continue                    # sudah ada sebelumnya
+    grep -qP "^${p}\t" "$PORTIP_DB" 2>/dev/null && continue    # sudah punya IP
+    new_ports+=("$p")
+  done
+  mapfile -t new_ports < <(printf '%s\n' "${new_ports[@]}" | grep . | sort -n)
+  local np=${#new_ports[@]}
+
+  # ----- baca antrean -----
+  local -a pend_ip=()
+  local pu_ip
+  if [ -s "$PENDING_DB" ]; then
+    while IFS=$'\t' read -r _ pu_ip; do
+      [ -z "$pu_ip" ] && continue
+      pend_ip+=("$pu_ip")
+    done < "$PENDING_DB"
+  fi
+  local nq=${#pend_ip[@]}
+  local n_skip=$(( n_v6 + n_bad + n_cf + n_local ))
+
+  # IP unik di antrean
+  local -a uniq_ips=()
+  local -A seen_u=()
+  for ip in "${pend_ip[@]}"; do
+    [ -n "${seen_u[$ip]:-}" ] && continue
+    seen_u["$ip"]=1; uniq_ips+=("$ip")
+  done
+  local nu=${#uniq_ips[@]}
+
+  # ----- ATURAN INTI (exact, tanpa menebak) -----
+  #   nu = jumlah IP BERBEDA di antrean.
+  #   * nu == 1 : semua handshake dalam jendela berasal dari satu IP publik.
+  #               Karena tidak ada IP lain yang handshake pada jendela itu,
+  #               setiap port baru PASTI milik IP tersebut (1 HP bisa membuka
+  #               beberapa transport sekaligus -> IP-nya sama, tetap aman).
+  #   * nu >= 2 : ada dua perangkat berbeda; pasangan port mana dengan IP mana
+  #               tidak dapat dipastikan -> DILEWATI, tidak ditebak.
+  #   * n_skip > 0 : ada handshake yang IP-nya tak terbaca (IPv6 terpotong
+  #               oleh ws / CDN / invalid). Bisa jadi IP lain ikut -> DILEWATI.
+  if (( np > 0 && nu == 1 && n_skip == 0 && np <= nq )); then
+    ip="${uniq_ips[0]}"
+    for p in "${new_ports[@]}"; do
+      printf '%s\t%s\t%s\texact\n' "$p" "$ip" "$now" >> "$PORTIP_DB"
+      log "bind port=${p} ip=${ip} conf=exact"
+    done
+    : > "$PENDING_DB"                       # antrean terpakai
+  elif (( np > 0 && nq == 0 )); then
+    log "skip no-ip: port_baru=${np} (tidak ada handshake tercatat)"
+  elif (( np > 0 && nu >= 2 )); then
+    log "skip ambiguous: port_baru=${np} ip_berbeda=${nu} (dua perangkat / tak bisa dipastikan)"
+  elif (( np > 0 || n_new_hs > 0 )) && (( nu >= 1 )); then
+    log "tunda: port_baru=${np} antrean=${nq} ip_unik=${nu} tak_terbaca=${n_skip}"
+  fi
+
+  # ----- buang antrean yang terlalu tua (handshake batal / port tak jadi) -----
+  if [ -s "$PENDING_DB" ]; then
+    local keep=$(( now - IPLIMIT_PENDING_TTL )) kts kip
+    : > "${PENDING_DB}.tmp"
+    while IFS=$'\t' read -r kts kip; do
+      [ -z "$kip" ] && continue
+      [ "${kts:-0}" -ge "$keep" ] || continue
+      printf '%s\t%s\n' "$kts" "$kip" >> "${PENDING_DB}.tmp"
+    done < "$PENDING_DB"
+    mv -f "${PENDING_DB}.tmp" "$PENDING_DB" 2>/dev/null
+  fi
+
+  # ----- simpan snapshot & waktu -----
+  printf '%s\n' "${!ACTIVE_PORT[@]}" > "$PREVPORT_F"
+  echo "$now" > "$LASTTS_F"
+
+  # ----- buang pemetaan port yang sudah tutup (cegah nomor port dipakai ulang) -----
+  if [ -s "$PORTIP_DB" ]; then
+    local cp cip cts cconf
+    : > "${PORTIP_DB}.tmp"
+    while IFS=$'\t' read -r cp cip cts cconf; do
+      [ -z "$cp" ] && continue
+      [ -n "${ACTIVE_PORT[$cp]:-}" ] || continue     # port tutup -> hapus
+      printf '%s\t%s\t%s\t%s\n' "$cp" "$cip" "$cts" "${cconf:-guess}" >> "${PORTIP_DB}.tmp"
+    done < "$PORTIP_DB"
+    mv -f "${PORTIP_DB}.tmp" "$PORTIP_DB" 2>/dev/null
+  fi
+
+  tail -n 3000 "$PORTIP_DB" > "${PORTIP_DB}.tmp" 2>/dev/null \
+    && mv -f "${PORTIP_DB}.tmp" "$PORTIP_DB"
+  return 0
+}
+
+# ---------------------------------------------------------------------------
+# 4) SINKRON: port aktif + user + IP -> sessions.tsv
+# ---------------------------------------------------------------------------
+sync_sessions() {
+  PORT_IP=(); PORT_CONF=()
+  local p ip ts conf
+  while IFS=$'\t' read -r p ip ts conf; do
+    [ -n "$p" ] && [ -n "$ip" ] || continue
+    is_valid_ipv4 "$ip" || continue
+    PORT_IP["$p"]="$ip"
+    PORT_CONF["$p"]="${conf:-guess}"
+  done < "$PORTIP_DB"
+
+  local now cutoff_active cutoff_closed u
+  now=$(date +%s)
+  cutoff_active=$(( now - IPLIMIT_TTL ))
+  cutoff_closed=$(( now - IPLIMIT_CLOSED_TTL ))
+
+  : > "${SESS_DB}.new"
+
+  # 1) sesi yang port-nya MASIH aktif
+  for p in "${!ACTIVE_PORT[@]}"; do
+    u="${PORT_USER[$p]:-}"
+    [ -z "$u" ] && continue
+    ip="${PORT_IP[$p]:-}"
+    [ -z "$ip" ] && continue
+    printf '%s\t%s\t%s\t%s\t%s\n' "$u" "$ip" "$p" "$now" "${PORT_CONF[$p]:-guess}" >> "${SESS_DB}.new"
+  done
+
+  # 2) sesi yang port-nya baru tutup: disimpan sebentar (CLOSED_TTL) supaya
+  #    reconnect cepat tidak hilang, tapi tidak menumpuk jadi 2 subnet.
+  local pu pip pp pts pconf
+  if [ -f "$SESS_DB" ]; then
+    while IFS=$'\t' read -r pu pip pp pts pconf; do
+      [ -z "$pu" ] && continue
+      is_valid_ipv4 "$pip" || continue
+      [ "${pts:-0}" -ge "$cutoff_active" ] || continue
+      [ "${pts:-0}" -ge "$cutoff_closed" ] || continue
+      [ -n "${ACTIVE_PORT[$pp]:-}" ] && continue
+      printf '%s\t%s\t%s\t%s\t%s\n' "$pu" "$pip" "$pp" "$pts" "${pconf:-guess}" >> "${SESS_DB}.new"
+    done < "$SESS_DB"
+  fi
+
+  # 3) dedup: user|subnet -> timestamp terbaru (reconnect menggantikan)
+  awk -F'\t' '{
+      n = split($2, o, ".")
+      sn = (n == 4) ? o[1] "." o[2] : $2
+      k = $1 "|" sn
+      if (($4 + 0) >= t[k]) { t[k] = $4 + 0; line[k] = $0 }
+    } END { for (k in line) print line[k] }' \
+    "${SESS_DB}.new" > "${SESS_DB}.tmp" 2>/dev/null
+  mv -f "${SESS_DB}.tmp" "$SESS_DB" 2>/dev/null || : > "$SESS_DB"
+  rm -f "${SESS_DB}.new"
+  return 0
+}
+
+# ---------------------------------------------------------------------------
+# 5) EVALUASI LIMIT
+# ---------------------------------------------------------------------------
+notify() {  # $1 user $2 n $3 limit $4 aksi
+  [ "$IPLIMIT_NOTIFY" = "1" ] || return 0
+  [ -r /etc/bot/.bot.db ] || return 0
+  local cid key part flag
+  cid=$(grep -E "^#bot# " /etc/bot/.bot.db | awk '{print $3}')
+  key=$(grep -E "^#bot# " /etc/bot/.bot.db | awk '{print $2}')
+  [ -z "$cid" ] && return 0
+  [ -z "$key" ] && return 0
+  part=$(cut -d. -f1 /etc/xray/domain 2>/dev/null | tr '[:lower:]' '[:upper:]')
+  case "$part" in *SG*) flag="SG" ;; *) flag="ID" ;; esac
+  curl -s --max-time 8 "https://api.telegram.org/bot${key}/sendMessage" \
+    --data-urlencode "chat_id=${cid}" \
+    --data-urlencode "parse_mode=HTML" \
+    --data-urlencode "text=🚫 <b>Limit IP SSH</b>
+Server : ${part} (${flag})
+User   : ${1}
+Jumlah : ${2} (maks ${3})
+Aksi   : ${4}" >/dev/null 2>&1
+  return 0
+}
+
+evaluate() {
+  local now cutoff
+  now=$(date +%s)
+  cutoff=$(( now - IPLIMIT_TTL ))
+
+  declare -A U_KEYS=() U_IPS=()
+  local u ip p ts conf k
+  while IFS=$'\t' read -r u ip p ts conf; do
+    [ -z "$u" ] && continue
+    is_valid_ipv4 "$ip" || continue
+    [ "${ts:-0}" -ge "$cutoff" ] || continue
+    # mode ketat: hanya data 'exact' yang boleh dihitung untuk pelanggaran
+    if [ "$IPLIMIT_REQUIRE_EXACT" = "1" ] && [ "${conf:-guess}" != "exact" ]; then
+      continue
+    fi
+    k="$(key_of "$ip")"
+    U_KEYS["$u"]="${U_KEYS[$u]:-} $k"
+    U_IPS["$u"]="${U_IPS[$u]:-} $ip"
+  done < "$SESS_DB"
+
+  local users
+  users=$(printf '%s\n' "${!U_KEYS[@]}" 2>/dev/null | grep . | sort -u)
+
+  for u in $users; do
+    local n nip nsub lim c nf last
+    nsub=$(printf '%s' "${U_KEYS[$u]}" | tr ' ' '\n' | grep . | sort -u | wc -l)
+    nip=$(printf '%s' "${U_IPS[$u]}" | tr ' ' '\n' | grep . | sort -u | wc -l)
+    lim="$(limit_of "$u")"
+
+    if [ "$IPLIMIT_BY" = "ip" ]; then n="$nip"; else n="$nsub"; fi
+
+    if (( n > lim )); then
+      c=$(awk -F'\t' -v u="$u" '$1==u{print $2}' "$COUNT_DB" 2>/dev/null | tail -1)
+      [ -z "$c" ] && c=0
+      c=$((c+1))
+      grep -v -P "^\Q${u}\E\t" "$COUNT_DB" > "${COUNT_DB}.tmp" 2>/dev/null
+      printf '%s\t%s\n' "$u" "$c" >> "${COUNT_DB}.tmp"
+      mv -f "${COUNT_DB}.tmp" "$COUNT_DB" 2>/dev/null
+
+      log "OVER user=${u} n=${n} limit=${lim} ip=${nip} subnet=${nsub} hit=${c} mode=${IPLIMIT_MODE}"
+
+      if [ "$IPLIMIT_MODE" = "enforce" ]; then
+        if (( c >= 4 )); then
+          if ! passwd -S "$u" 2>/dev/null | grep -q ' L '; then
+            passwd -l "$u" >/dev/null 2>&1
+            printf '%s\t%s\n' "$u" "$now" >> "$LOCK_DB"
+            notify "$u" "$n" "$lim" "lock permanen"
+            log "LOCK-PERM user=${u}"
+          fi
+        elif (( c == 3 )); then
+          passwd -l "$u" >/dev/null 2>&1
+          echo "unlocklimitip ssh $u" | at now + 15 minutes >/dev/null 2>&1
+          notify "$u" "$n" "$lim" "lock 15 menit"
+          log "LOCK-15M user=${u}"
+        fi
+      else
+        nf="${IPLIMIT_STATE}/notified-${u}"
+        last=0
+        [ -f "$nf" ] && last=$(cat "$nf" 2>/dev/null || echo 0)
+        if (( now - last >= 600 )); then
+          notify "$u" "$n" "$lim" "deteksi (belum dikunci)"
+          echo "$now" > "$nf"
+        fi
+      fi
+    else
+      grep -v -P "^\Q${u}\E\t" "$COUNT_DB" > "${COUNT_DB}.tmp" 2>/dev/null
+      mv -f "${COUNT_DB}.tmp" "$COUNT_DB" 2>/dev/null
+      rm -f "${IPLIMIT_STATE}/notified-${u}" 2>/dev/null
+    fi
+  done
+}
+
+# ---------------------------------------------------------------------------
+# MAIN
+# ---------------------------------------------------------------------------
+log "start v3.2 mode=${IPLIMIT_MODE} by=${IPLIMIT_BY} poll=${IPLIMIT_POLL}s eval=${IPLIMIT_EVAL}s ttl=${IPLIMIT_TTL}s closed_ttl=${IPLIMIT_CLOSED_TTL}s pending_ttl=${IPLIMIT_PENDING_TTL}s exact_only=${IPLIMIT_REQUIRE_EXACT}"
+
+trap 'log "stop (signal)"; exit 0' INT TERM
+
+# bersihkan data lama: IP tidak valid dan entri yang keyakinannya bukan 'exact'
+# (entri lama hasil korelasi waktu TIDAK dipakai lagi, karena pernah terbukti
+# salah pasang — lebih baik kosong daripada salah kunci)
+if [ -s "$PORTIP_DB" ]; then
+  : > "${PORTIP_DB}.clean"
+  removed=0; legacy=0
+  while IFS=$'\t' read -r cp cip cts cconf; do
+    [ -z "$cp" ] && continue
+    if ! is_valid_ipv4 "$cip"; then
+      log "hapus entri rusak: port=${cp} ip=${cip}"
+      removed=$((removed+1)); continue
+    fi
+    [ "${cconf:-guess}" != "exact" ] && legacy=$((legacy+1))
+    printf '%s\t%s\t%s\t%s\n' "$cp" "$cip" "${cts:-0}" "${cconf:-guess}" >> "${PORTIP_DB}.clean"
+  done < "$PORTIP_DB"
+  mv -f "${PORTIP_DB}.clean" "$PORTIP_DB"
+  [ "$removed" -gt 0 ] && log "pembersihan awal: ${removed} entri rusak dibuang"
+  [ "$legacy" -gt 0 ] && log "info: ${legacy} entri lama tetap disimpan sebagai 'belum terverifikasi'"
+fi
+
+# mulai dari sekarang (jangan menebak masa lalu)
+date +%s > "$LASTTS_F"
+printf '%s\n' "$(ss -tn state established 2>/dev/null | awk '/127.0.0.1:(109|143) /{n=split($3,a,":"); print a[n]}' | sort -u)" \
+  | grep . > "$PREVPORT_F"
+
+last_eval=0
+while true; do
+  collect_ports
+  collect_users
+  bind_exact
+  sync_sessions
+
+  now=$(date +%s)
+  if (( now - last_eval >= IPLIMIT_EVAL )); then
+    evaluate
+    last_eval=$now
+  fi
+  sleep "$IPLIMIT_POLL"
+done

@@ -1,0 +1,518 @@
+#!/bin/bash
+# ████████╗░█████╗░██╗░░██╗░█████╗░██╗░░░██╗██████╗░███╗░░██╗
+# ╚══██╔══╝██╔══██╗██║░██╔╝██╔══██╗██║░░░██║██╔══██╗████╗░██║
+# ░░░██║░░░██║░░██║█████═╝░██║░░██║╚██╗░██╔╝██████╔╝██╔██╗██║
+# ░░░██║░░░██║░░██║██╔═██╗░██║░░██║░╚████╔╝░██╔═══╝░██║╚████║
+# ░░░██║░░░╚█████╔╝██║░╚██╗╚█████╔╝░░╚██╔╝░░██║░░░░░██║░╚███║
+# ░░░╚═╝░░░░╚════╝░╚═╝░░╚═╝░╚════╝░░░░╚═╝░░░╚═╝░░░░░╚═╝░░╚══╝
+# ============================================================================
+#  cekssh — Cek login SSH + diagnosa limit IP
+#
+#  Sumber data (bukan parsing auth.log mentah):
+#    /var/lib/iplimit/sessions.tsv  -> user, IP publik, port, waktu, keyakinan
+#    /var/lib/iplimit/portip.tsv    -> port -> IP
+#    /etc/kyt/limit/ssh/ip/<user>   -> limit per user
+#    systemctl is-active vsip       -> status service
+#
+#  Tampilan memakai mesin warna tema SC (gradasi cyan -> pink), sama seperti
+#  welcome: mode auto / truecolor / 256 / 16 / none.
+#
+#  Mode mesin (dipakai mulogssh):
+#    cekssh --plain   -> "user<TAB>jumlah_ip<TAB>limit" satu baris per user
+# ============================================================================
+
+# ==================== MESIN WARNA (tema SC / welcome) =======================
+MENU_COLOR_FILE="/etc/sc-1forcr/menu-color"
+UI_MODE=""
+UI_NC=""; UI_BOLD=""
+UI_LABEL=""; UI_VAL=""; UI_MUTED=""; UI_OK=""; UI_WARN=""; UI_BAD=""; UI_ACC=""; UI_ACC2=""; UI_INK=""; UI_TXT=""
+UI_BW=0; UI_IW=0; UI_W=0
+UI_R=0; UI_G=0; UI_B=0; UI_L=0; UI_N16=37
+UI_OUT=""; UI_TMP=""
+UI_GRAD=(); UI_GRAD_BG=(); UI_GRAD_KEY=""
+
+UI_SR=(0 41 150 255)
+UI_SG=(229 121 70 64)
+UI_SB=(255 255 255 170)
+UI_16_CODE=(31 32 33 34 35 36 37 90 91 92 93 94 95 96 97)
+UI_16_R=(205 0 205 0 205 0 229 127 255 0 255 92 255 0 255)
+UI_16_G=(0 205 205 0 0 205 229 127 0 255 255 92 0 255 255)
+UI_16_B=(0 0 0 238 205 205 229 127 0 0 0 255 255 255 255)
+
+CEK_PLAIN=0
+CEK_FORCE_MODE=""
+for _arg in "$@"; do
+  case "${_arg}" in
+    --plain|plain)          CEK_PLAIN=1 ;;
+    truecolor|256|16|none)  CEK_FORCE_MODE="${_arg}" ;;
+  esac
+done
+unset _arg
+
+ui_color_mode_auto() {
+  if [[ -n "${NO_COLOR:-}" ]]; then printf 'none'; return 0; fi
+  case "${TERM:-}" in
+    ''|dumb|linux|vt100|vt102|vt220|ansi|cons25) printf '16' ;;
+    screen*) if [[ -n "${TMUX:-}" ]]; then printf 'truecolor'; else printf '256'; fi ;;
+    *) printf 'truecolor' ;;
+  esac
+}
+
+ui_color_mode() {
+  local forced=""
+  if [[ -n "${CEK_FORCE_MODE}" ]]; then printf '%s' "${CEK_FORCE_MODE}"; return 0; fi
+  if [[ -r "${MENU_COLOR_FILE}" ]]; then
+    forced="$(tr -cd 'a-z0-9' < "${MENU_COLOR_FILE}" 2>/dev/null || true)"
+  fi
+  case "${forced}" in
+    truecolor|256|16|none) printf '%s' "${forced}" ;;
+    *) ui_color_mode_auto ;;
+  esac
+}
+
+ui_cube_level() {
+  local v="$1"
+  if (( v < 48 )); then UI_L=0; elif (( v < 115 )); then UI_L=1; else UI_L=$(( (v - 35) / 40 )); fi
+}
+
+ui_nearest16() {
+  local r="$1" g="$2" b="$3" i d dr dg db best=0 bestd=-1
+  for ((i=0; i<${#UI_16_CODE[@]}; i++)); do
+    dr=$(( r - UI_16_R[i] )); dg=$(( g - UI_16_G[i] )); db=$(( b - UI_16_B[i] ))
+    d=$(( dr * dr + dg * dg + db * db ))
+    if (( bestd < 0 || d < bestd )); then bestd="${d}"; best="${i}"; fi
+  done
+  UI_N16="${UI_16_CODE[best]}"
+}
+
+ui_color_to() {
+  local __var="$1" r="$2" g="$3" b="$4" layer="${5:-38}" lr lg lb
+  case "${UI_MODE}" in
+    truecolor) printf -v "${__var}" '\033[%d;2;%d;%d;%dm' "${layer}" "${r}" "${g}" "${b}" ;;
+    256)
+      ui_cube_level "${r}"; lr="${UI_L}"
+      ui_cube_level "${g}"; lg="${UI_L}"
+      ui_cube_level "${b}"; lb="${UI_L}"
+      printf -v "${__var}" '\033[%d;5;%dm' "${layer}" "$(( 16 + 36 * lr + 6 * lg + lb ))" ;;
+    16)
+      ui_nearest16 "${r}" "${g}" "${b}"
+      if [[ "${layer}" == "48" ]]; then
+        printf -v "${__var}" '\033[%dm' "$(( UI_N16 + 10 ))"
+      else
+        printf -v "${__var}" '\033[%dm' "${UI_N16}"
+      fi ;;
+    *) printf -v "${__var}" '%s' '' ;;
+  esac
+}
+
+ui_grad_rgb() {
+  local pos="$1" nseg seg f
+  nseg=$(( ${#UI_SR[@]} - 1 ))
+  seg=$(( pos * nseg / 1000 ))
+  if (( seg >= nseg )); then seg=$(( nseg - 1 )); fi
+  f=$(( pos * nseg - seg * 1000 ))
+  UI_R=$(( UI_SR[seg] + (UI_SR[seg + 1] - UI_SR[seg]) * f / 1000 ))
+  UI_G=$(( UI_SG[seg] + (UI_SG[seg + 1] - UI_SG[seg]) * f / 1000 ))
+  UI_B=$(( UI_SB[seg] + (UI_SB[seg + 1] - UI_SB[seg]) * f / 1000 ))
+}
+
+ui_init() {
+  UI_MODE="$(ui_color_mode)"
+  if [[ "${UI_MODE}" == "none" ]]; then
+    UI_NC=""; UI_BOLD=""
+  else
+    UI_NC=$'\033[0m'; UI_BOLD=$'\033[1m'
+  fi
+  ui_color_to UI_LABEL 128 146 178
+  ui_color_to UI_VAL 236 242 255
+  ui_color_to UI_MUTED 88 100 128
+  ui_color_to UI_OK 0 230 118
+  ui_color_to UI_WARN 255 196 0
+  ui_color_to UI_BAD 255 82 82
+  ui_color_to UI_ACC 0 229 255
+  ui_color_to UI_ACC2 190 110 255
+  ui_color_to UI_INK 12 14 32
+  if [[ "${UI_MODE}" == "16" ]]; then UI_INK=$'\033[30m'; fi
+  UI_GRAD_KEY=""
+  return 0
+}
+
+ui_prepare() {
+  local bw="$1" i pos key
+  if (( bw < 12 )); then bw=12; fi
+  if [[ -z "${UI_MODE}" ]]; then ui_init; fi
+  UI_BW="${bw}"
+  UI_IW=$(( bw - 2 ))
+  key="${UI_MODE}:${bw}"
+  if [[ "${UI_GRAD_KEY}" == "${key}" ]]; then return 0; fi
+  UI_GRAD=(); UI_GRAD_BG=()
+  for ((i=0; i<bw; i++)); do
+    pos=$(( i * 1000 / (bw - 1) ))
+    ui_grad_rgb "${pos}"
+    ui_color_to "UI_GRAD[${i}]" "${UI_R}" "${UI_G}" "${UI_B}"
+    ui_color_to "UI_GRAD_BG[${i}]" "${UI_R}" "${UI_G}" "${UI_B}" 48
+  done
+  UI_GRAD_KEY="${key}"
+  return 0
+}
+
+ui_width() {
+  local LC_ALL=C s="$1" re=$'\033''\[[0-9;]*m' cont
+  while [[ "${s}" =~ ${re} ]]; do s="${s//"${BASH_REMATCH[0]}"/}"; done
+  cont="${s//[^$'\x80'-$'\xbf']/}"
+  UI_W=$(( ${#s} - ${#cont} ))
+}
+
+ui_pad() {
+  local n="$1"
+  if (( n < 0 )); then n=0; fi
+  printf -v UI_TMP '%*s' "${n}" ''
+}
+
+# ==================== GEOMETRI ==============================================
+W=62           # lebar isi kotak (tanpa 2 sudut)
+
+g_top() {
+  local ind="$1" inner="$2" i out
+  ui_prepare "$(( inner + 2 ))"
+  ui_pad "$ind"; out="${UI_TMP}${UI_GRAD[0]}┌"
+  for ((i=1; i<=inner; i++)); do out+="${UI_GRAD[i]}─"; done
+  out+="${UI_GRAD[inner+1]}┐${UI_NC}"
+  printf '%s\n' "${out}"
+}
+
+g_bot() {
+  local ind="$1" inner="$2" i out
+  ui_prepare "$(( inner + 2 ))"
+  ui_pad "$ind"; out="${UI_TMP}${UI_GRAD[0]}└"
+  for ((i=1; i<=inner; i++)); do out+="${UI_GRAD[i]}─"; done
+  out+="${UI_GRAD[inner+1]}┘${UI_NC}"
+  printf '%s\n' "${out}"
+}
+
+g_sep() {
+  local ind="$1" inner="$2" i out
+  ui_prepare "$(( inner + 2 ))"
+  ui_pad "$ind"; out="${UI_TMP}${UI_GRAD[0]}├"
+  for ((i=1; i<=inner; i++)); do out+="${UI_GRAD[i]}─"; done
+  out+="${UI_GRAD[inner+1]}┤${UI_NC}"
+  printf '%s\n' "${out}"
+}
+
+# $1 indent, $2 lebar isi, $3 isi (boleh berwarna)
+g_box() {
+  local ind="$1" inner="$2" content="$3" pad
+  ui_prepare "$(( inner + 2 ))"
+  ui_pad "$ind"; local lead="${UI_TMP}"
+  ui_width " ${content} "
+  pad=$(( inner - UI_W ))
+  (( pad < 0 )) && pad=0
+  ui_pad "${pad}"
+  printf '%s%s│%s %s %s%s│%s\n' \
+    "${lead}" "${UI_GRAD[0]}" "${UI_NC}" "${content}" "${UI_TMP}" "${UI_GRAD[inner+1]}" "${UI_NC}"
+}
+
+# baris yang isinya sudah rata tengah
+g_center() {
+  local ind="$1" inner="$2" content="$3" left right
+  ui_prepare "$(( inner + 2 ))"
+  ui_width "${content}"
+  left=$(( (inner - UI_W) / 2 ))
+  (( left < 0 )) && left=0
+  right=$(( inner - UI_W - left ))
+  (( right < 0 )) && right=0
+  ui_pad "$ind"; local lead="${UI_TMP}"
+  ui_pad "${left}";  local lpad="${UI_TMP}"
+  ui_pad "${right}"; local rpad="${UI_TMP}"
+  printf '%s%s│%s%s%s%s%s│%s\n' \
+    "${lead}" "${UI_GRAD[0]}" "${UI_NC}" "${lpad}" "${content}" "${rpad}" "${UI_GRAD[inner+1]}" "${UI_NC}"
+}
+
+# warna teks per baris mengikuti gradasi bingkai (dicampur putih)
+row_ink() {
+  local idx="$1" total="$2" pos r g b
+  (( total < 2 )) && total=2
+  pos=$(( idx * 1000 / (total - 1) ))
+  ui_grad_rgb "${pos}"
+  r=$(( UI_R + (255 - UI_R) * 62 / 100 ))
+  g=$(( UI_G + (255 - UI_G) * 62 / 100 ))
+  b=$(( UI_B + (255 - UI_B) * 62 / 100 ))
+  ui_color_to UI_TXT "${r}" "${g}" "${b}"
+}
+
+# ==================== DATA ==================================================
+STATE="/var/lib/iplimit"
+SESS="${STATE}/sessions.tsv"
+PORTIP="${STATE}/portip.tsv"
+LIMIT_DIR="/etc/kyt/limit/ssh/ip"
+CONF="/etc/sc-1forcr/iplit.conf"
+DEFAULT_LIMIT=2
+
+MODE="detect"; BY="subnet"
+[ -r "${CONF}" ] && . "${CONF}" 2>/dev/null
+MODE="${IPLIMIT_MODE:-detect}"
+BY="${IPLIMIT_BY:-subnet}"
+
+subnet_of() {
+  printf '%s' "$1" | awk -F. '{printf "%s.%s.0.0/16", $1, $2}'
+}
+
+# bentuk pendek untuk kolom tabel: 140.213.x.x -> 140.213/16
+net_short() {
+  printf '%s' "$1" | awk -F. '{printf "%s.%s/16", $1, $2}'
+}
+
+limit_of() {
+  local u="$1" v="${DEFAULT_LIMIT}" t
+  if [[ -f "${LIMIT_DIR}/${u}" ]]; then
+    t="$(tr -cd '0-9' < "${LIMIT_DIR}/${u}" 2>/dev/null)"
+    [[ -n "${t}" ]] && v="${t}"
+    [[ "${v}" -eq 0 ]] 2>/dev/null && v="${DEFAULT_LIMIT}"
+  fi
+  printf '%s' "${v}"
+}
+
+is_valid_ipv4() {
+  local ip="$1" o v
+  [[ "${ip}" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || return 1
+  IFS=. read -r -a o <<< "${ip}"
+  for v in "${o[@]}"; do
+    [[ "${v}" =~ ^[0-9]+$ ]] || return 1
+    (( 10#${v} >= 0 && 10#${v} <= 255 )) || return 1
+  done
+  return 0
+}
+
+human_age() {
+  local s="$1"
+  if   (( s < 60 ));   then printf '%ds' "${s}"
+  elif (( s < 3600 )); then printf '%dm%ds' $(( s / 60 )) $(( s % 60 ))
+  else printf '%dj%dm' $(( s / 3600 )) $(( (s % 3600) / 60 )); fi
+}
+
+svc_state() {
+  if systemctl is-active --quiet vsip 2>/dev/null; then printf 'active'; else printf 'MATI'; fi
+}
+
+# ==================== KUMPULKAN DATA =======================================
+NOW=$(date +%s)
+declare -A U_NET=() U_IP=() U_AGE=() U_PORT=() U_NIP=() U_EXACT=() U_UNVER=()
+TOTAL=0; BADIP=0; OVER_USERS=""; GUESS_ONLY=0
+
+if [[ -s "${SESS}" ]]; then
+  TMP="$(mktemp)"
+  # dedup: satu baris terbaru per user|subnet
+  awk -F'\t' '{
+      n = split($2, o, ".")
+      sn = (n == 4) ? o[1] "." o[2] : $2
+      k = $1 "|" sn
+      if (($4 + 0) >= t[k]) { t[k] = $4 + 0; line[k] = $0 }
+    } END { for (k in line) print line[k] }' "${SESS}" > "${TMP}" 2>/dev/null
+
+  while IFS=$'\t' read -r u ip port ts conf; do
+    [[ -z "${u}" ]] && continue
+    if ! is_valid_ipv4 "${ip}"; then BADIP=$((BADIP + 1)); continue; fi
+    age=$(( NOW - ${ts:-0} )); (( age < 0 )) && age=0
+    [[ "${conf:-guess}" != "exact" ]] && GUESS_ONLY=$((GUESS_ONLY + 1))
+    U_NET["${u}"]="${U_NET[${u}]:-} $(subnet_of "${ip}")"
+    U_IP["${u}"]="${ip}"
+    U_AGE["${u}"]="$(human_age "${age}")"
+    U_PORT["${u}"]="${port}"
+    U_EXACT["${u}"]="${conf:-guess}"
+    [[ "${conf:-guess}" != "exact" ]] && U_UNVER["${u}"]=1
+    TOTAL=$((TOTAL + 1))
+  done < "${TMP}"
+  rm -f "${TMP}"
+fi
+
+# hitung jumlah per user (subnet / ip) + status
+declare -A U_N=() U_LIM=() U_ST=()
+for u in "${!U_IP[@]}"; do
+  if [[ "${BY}" == "ip" ]]; then
+    n=$(printf '%s' "${U_NET[${u}]}" | tr ' ' '\n' | grep -c .)
+  else
+    n=$(printf '%s' "${U_NET[${u}]}" | tr ' ' '\n' | grep . | sort -u | wc -l)
+  fi
+  lim="$(limit_of "${u}")"
+  U_N["${u}"]="${n}"; U_LIM["${u}"]="${lim}"
+  if (( n > lim )); then U_ST["${u}"]="OVER"; else U_ST["${u}"]="OK"; fi
+done
+
+# ---------- MODE MESIN (mulogssh) ----------
+if (( CEK_PLAIN == 1 )); then
+  for u in $(printf '%s\n' "${!U_IP[@]}" | grep . | sort); do
+    printf '%s\t%s\t%s\n' "${u}" "${U_N[${u}]}" "${U_LIM[${u}]}"
+  done
+  exit 0
+fi
+
+# ==================== RENDER ===============================================
+ui_init
+clear
+
+ORDER=$(for u in "${!U_IP[@]}"; do echo "${U_N[${u}]} ${u}"; done | sort -nr | awk '{print $2}')
+
+# ---------- KOTAK 1: banner ----------
+row_ink 0 5; b1="${UI_TXT}"
+row_ink 4 5; b2="${UI_TXT}"
+ui_prepare "$(( W + 2 ))"
+inner_banner="            CEK LOGIN SSH — DIAGNOSA IP            "
+banner=""
+for ((i=0; i<W-2; i++)); do
+  ch="${inner_banner:i:1}"; [[ -z "${ch}" ]] && ch=" "
+  banner+="${UI_GRAD_BG[$((i+1))]}${UI_INK}${UI_BOLD}${ch}"
+done
+g_top 0 "$W"
+g_box 0 "$W" "${banner}${UI_NC}"
+g_box 0 "$W" "${b1}Sumber${UI_NC}${UI_MUTED} : ${UI_NC}${UI_VAL}${SESS}${UI_NC}"
+g_box 0 "$W" "${b2}Limit${UI_NC}${UI_MUTED} : ${UI_NC}${UI_VAL}${BY}${UI_NC}${UI_MUTED} · mode ${UI_NC}${UI_VAL}${MODE}${UI_NC}${UI_MUTED} · service ${UI_NC}$(
+  if [[ "$(svc_state)" == "active" ]]; then printf '%s' "${UI_OK}${UI_BOLD}active${UI_NC}"; else printf '%s' "${UI_BAD}${UI_BOLD}MATI${UI_NC}"; fi
+)"
+g_bot 0 "$W"
+
+printf '\n'
+
+# ---------- KOTAK 2: daftar login ----------
+row_ink 0 2; t_hdr="${UI_LABEL}"
+g_top 0 "$W"
+g_box 0 "$W" "$(printf '%s%-15s %-15s %-9s %-5s %-5s %-5s%s' "${UI_LABEL}" USER 'IP PUBLIK' NETWORK MAX STAT UMUR "${UI_NC}")"
+g_sep 0 "$W"
+
+if (( ${#U_IP[@]} == 0 )); then
+  g_box 0 "$W" " ${UI_MUTED}Belum ada sesi terpetakan.${UI_NC}"
+  g_box 0 "$W" " ${UI_MUTED}Pastikan tendang (vsip) berjalan, lalu minta user login ulang.${UI_NC}"
+else
+  idx=0; total_rows=${#U_IP[@]}
+  for u in $ORDER; do
+    row_ink "${idx}" "${total_rows}"; txtrow="${UI_TXT}"
+    st="${U_ST[${u}]}"
+    if [[ "${st}" == "OVER" ]]; then
+      stcol="${UI_BAD}${UI_BOLD}OVER${UI_NC}"
+    else
+      stcol="${UI_OK}OK${UI_NC}"
+    fi
+    # kolom tetap: user 15, ip 16, net 11, max 5, status 6 (berwarna), umur 5
+    ucell=$(printf '%-15s' "${u:0:15}")
+    ipcell=$(printf '%-15s' "${U_IP[${u}]:0:15}")
+    netcell=$(printf '%-9s' "$(net_short "${U_IP[${u}]}")")
+    mx="${U_N[${u}]}/${U_LIM[${u}]}"
+    [[ -n "${U_UNVER[${u}]:-}" ]] && mx="${mx}?"
+    maxcell=$(printf '%-5s' "${mx:0:5}")
+    agecell=$(printf '%-5s' "${U_AGE[${u}]}")
+    pad=$(( 5 - ${#st} )); (( pad < 0 )) && pad=0
+    stcell="${stcol}$(printf '%*s' "${pad}" '')"
+    g_box 0 "$W" "${txtrow}${ucell} ${UI_MUTED}${ipcell}${UI_NC} ${UI_ACC2}${netcell}${UI_NC} ${UI_VAL}${maxcell}${UI_NC} ${stcell} ${UI_MUTED}${agecell}${UI_NC}"
+    idx=$((idx + 1))
+  done
+fi
+g_bot 0 "$W"
+
+printf '\n'
+
+# ---------- KOTAK 3: ringkasan ----------
+UNIQ=${#U_IP[@]}
+OVERN=0
+for u in "${!U_ST[@]}"; do
+  if [[ "${U_ST[${u}]}" == "OVER" ]]; then OVERN=$((OVERN + 1)); OVER_USERS="${OVER_USERS} ${u}"; fi
+done
+
+row_ink 0 4; r1="${UI_TXT}"
+row_ink 2 4; r2="${UI_TXT}"
+g_top 0 "$W"
+g_box 0 "$W" "${r1}sesi aktif${UI_NC}${UI_MUTED}     : ${UI_NC}${UI_BOLD}${r1}${TOTAL}${UI_NC}"
+g_box 0 "$W" "${r1}user unik${UI_NC}${UI_MUTED}      : ${UI_NC}${UI_BOLD}${r1}${UNIQ}${UI_NC}"
+if (( OVERN > 0 )); then
+  g_box 0 "$W" "${r2}melebihi limit${UI_NC}${UI_MUTED}  : ${UI_NC}${UI_BAD}${UI_BOLD}${OVERN}${UI_NC}${UI_MUTED} ->${OVER_USERS}${UI_NC}"
+else
+  g_box 0 "$W" "${r2}melebihi limit${UI_NC}${UI_MUTED}  : ${UI_NC}${UI_OK}${UI_BOLD}0${UI_NC}"
+fi
+if [[ "${MODE}" == "detect" ]]; then
+  g_box 0 "$W" "${r2}mode${UI_NC}${UI_MUTED}           : ${UI_NC}${UI_VAL}detect${UI_NC}${UI_MUTED} (tidak mengunci)${UI_NC}"
+else
+  g_box 0 "$W" "${r2}mode${UI_NC}${UI_MUTED}           : ${UI_NC}${UI_WARN}${UI_BOLD}enforce${UI_NC}${UI_MUTED} (mengunci otomatis)${UI_NC}"
+fi
+g_bot 0 "$W"
+
+printf '\n'
+
+# ---------- KOTAK 4: diagnosa ----------
+ACT=$(ss -tn state established 2>/dev/null \
+  | awk '/127.0.0.1:(109|143) /{n=split($3,a,":"); print a[n]}' | sort -u | grep -c .)
+# cakupan dihitung dari port yang benar-benar aktif saat ini, bukan seluruh
+# isi file (file bisa memuat entri lama yang portnya sudah tutup).
+MAP=0
+while read -r ap; do
+  [[ -z "${ap}" ]] && continue
+  grep -qP "^${ap}\t" "${PORTIP}" 2>/dev/null && MAP=$((MAP + 1))
+done < <(ss -tn state established 2>/dev/null \
+  | awk '/127.0.0.1:(109|143) /{n=split($3,a,":"); print a[n]}' | sort -u)
+UNMAPPED=$(( ACT - MAP )); (( UNMAPPED < 0 )) && UNMAPPED=0
+if (( ACT > 0 )); then
+  COV=$(( MAP * 100 / ACT )); (( COV > 100 )) && COV=100
+else
+  COV=0
+fi
+
+row_ink 0 5; d1="${UI_TXT}"
+row_ink 2 5; d2="${UI_TXT}"
+row_ink 4 5; d3="${UI_TXT}"
+g_top 0 "$W"
+if [[ "$(svc_state)" == "active" ]]; then
+  g_box 0 "$W" "${d1}tendang (vsip)${UI_NC}${UI_MUTED}  : ${UI_NC}${UI_OK}${UI_BOLD}active${UI_NC}"
+else
+  g_box 0 "$W" "${d1}tendang (vsip)${UI_NC}${UI_MUTED}  : ${UI_NC}${UI_BAD}${UI_BOLD}MATI${UI_NC}${UI_MUTED}  jalankan: systemctl start vsip${UI_NC}"
+fi
+g_box 0 "$W" "${d2}port terpetakan${UI_NC}${UI_MUTED} : ${UI_NC}${UI_VAL}${MAP}${UI_NC}${UI_MUTED} dari ${UI_NC}${UI_VAL}${ACT}${UI_NC}${UI_MUTED} aktif (${UI_NC}${UI_VAL}${COV}%${UI_NC}${UI_MUTED})${UI_NC}"
+g_box 0 "$W" "${d2}sesi tanpa IP${UI_NC}${UI_MUTED}   : ${UI_NC}${UI_VAL}${UNMAPPED}${UI_NC}${UI_MUTED} (jalur lokal / sebelum service jalan)${UI_NC}"
+if (( BADIP > 0 )); then
+  g_box 0 "$W" "${d3}data IP rusak${UI_NC}${UI_MUTED}   : ${UI_NC}${UI_WARN}${UI_BOLD}${BADIP}${UI_NC}${UI_MUTED} (dibersihkan otomatis)${UI_NC}"
+else
+  g_box 0 "$W" "${d3}data IP rusak${UI_NC}${UI_MUTED}   : ${UI_NC}${UI_OK}${UI_BOLD}0${UI_NC}"
+fi
+if (( GUESS_ONLY > 0 )); then
+  g_box 0 "$W" "${d3}data lama${UI_NC}${UI_MUTED}       : ${UI_NC}${UI_WARN}${GUESS_ONLY}${UI_NC}${UI_MUTED} belum pasti (tidak dihitung)${UI_NC}"
+else
+  g_box 0 "$W" "${d3}data lama${UI_NC}${UI_MUTED}       : ${UI_NC}${UI_OK}0${UI_NC}"
+fi
+g_bot 0 "$W"
+
+# ---------- footer ----------
+ui_prepare "$(( W + 2 ))"
+out=" "
+for ((i=1; i<=W; i++)); do out+="${UI_GRAD[i]}─"; done
+out+=" ${UI_NC}"
+printf '%s\n' "${out}"
+
+if (( GUESS_ONLY > 0 )); then
+  printf ' %s▸%s %sMAX bertanda %s?%s%s = data belum terverifikasi (warisan versi lama).%s\n' \
+    "${UI_WARN}" "${UI_NC}" "${UI_MUTED}" "${UI_WARN}" "${UI_NC}" "${UI_MUTED}" "${UI_NC}"
+fi
+if (( OVERN > 0 )) && [[ "${MODE}" == "detect" ]]; then
+  printf ' %s▸%s %sUser TIDAK dikunci. Untuk mengaktifkan lock:%s\n' "${UI_ACC}" "${UI_NC}" "${UI_MUTED}" "${UI_NC}"
+  printf '   %sIPLIMIT_MODE=enforce%s di %s%s%s lalu %ssystemctl restart vsip%s\n' \
+    "${UI_VAL}" "${UI_NC}" "${UI_MUTED}" "${CONF}" "${UI_NC}" "${UI_VAL}" "${UI_NC}"
+elif (( ${#U_IP[@]} == 0 )); then
+  printf ' %s▸%s %sBelum ada data. Sesi hanya terpetakan bila handshake tercatat saat tendang berjalan.%s\n' \
+    "${UI_ACC}" "${UI_NC}" "${UI_MUTED}" "${UI_NC}"
+else
+  printf ' %s▸%s %sSemua user dalam batas limit.%s\n' "${UI_OK}" "${UI_NC}" "${UI_MUTED}" "${UI_NC}"
+fi
+
+# ---------- OpenVPN (kalau ada klien) ----------
+for f in /etc/openvpn/server/openvpn-tcp.log /etc/openvpn/server/openvpn-udp.log; do
+  [[ -f "${f}" ]] || continue
+  grep -qw "^CLIENT_LIST" "${f}" 2>/dev/null || continue
+  printf '\n'
+  row_ink 0 1; ov="${UI_TXT}"
+  g_top 0 "$W"
+  g_box 0 "$W" "${ov}OPENVPN${UI_NC}${UI_MUTED} : ${UI_NC}${UI_VAL}$(basename "${f}")${UI_NC}"
+  g_sep 0 "$W"
+  grep -w "^CLIENT_LIST" "${f}" 2>/dev/null | cut -d ',' -f 2,3,8 | head -15 | \
+    while IFS=, read -r nm ra cs; do
+      row=$(printf '%-16s %-20s %s' "${nm:0:16}" "${ra:0:20}" "${cs}")
+      g_box 0 "$W" "${UI_VAL}${row}${UI_NC}"
+    done
+  g_bot 0 "$W"
+done
+
+printf '\n'
