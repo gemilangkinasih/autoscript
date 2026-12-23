@@ -12,6 +12,8 @@ WHITE='\033[1;37m'
 BG_HEADER='\033[40;1;37m'
 NC='\033[0m'
 
+REPO="https://raw.githubusercontent.com/gemilangkinasih/autoscript/main/"
+
 fun_bar() {
     CMD[0]="$1"
     CMD[1]="$2"
@@ -41,12 +43,105 @@ fun_bar() {
 
 res1() {
     cd /root
-    # Menambahkan query timestamp ?v=$(date +%s) agar wget tidak kena cache GitHub
-    wget -q -O menu.zip "https://raw.githubusercontent.com/gemilangkinasih/autoscript/main/menu/menu.zip?v=$(date +%s)"
+    local t=$(date +%s)
+
+    # --- menu (perilaku lama) ---
+    wget -q -O menu.zip "${REPO}menu/menu.zip?v=${t}"
     unzip -o menu.zip >/dev/null 2>&1
-    chmod +x menu/*
-    mv menu/* /usr/local/sbin/
+    chmod +x menu/* >/dev/null 2>&1
+    mv menu/* /usr/local/sbin/ >/dev/null 2>&1
     rm -rf menu menu.zip
+
+    # --- limit IP: vsip / vmip / vlip / vtrip ---
+    # service vsip membaca /usr/bin/tendang
+    # service vmip membaca /usr/bin/vmess   (dari files/vmessx)
+    # service vlip membaca /usr/bin/vless   (dari files/vlessx)
+    # service vtrip membaca /usr/bin/trojan (dari files/trojanx)
+    wget -q -O /usr/bin/tendang "${REPO}files/tendang?v=${t}"  >/dev/null 2>&1
+    wget -q -O /usr/bin/vmess   "${REPO}files/vmessx?v=${t}"   >/dev/null 2>&1
+    wget -q -O /usr/bin/vless   "${REPO}files/vlessx?v=${t}"   >/dev/null 2>&1
+    wget -q -O /usr/bin/trojan  "${REPO}files/trojanx?v=${t}"  >/dev/null 2>&1
+    chmod +x /usr/bin/tendang /usr/bin/vmess /usr/bin/vless /usr/bin/trojan 2>/dev/null
+
+    # --- library tema SC + config tendang (JANGAN timpa config yang sudah ada) ---
+    mkdir -p /etc/sc-1forcr /etc/tendang 2>/dev/null
+    wget -q -O /etc/sc-1forcr/tema.sh "${REPO}config/sc-tema.sh?v=${t}" >/dev/null 2>&1
+    chmod 644 /etc/sc-1forcr/tema.sh 2>/dev/null
+    [ -f /etc/tendang/tendang.conf ] || wget -q -O /etc/tendang/tendang.conf "${REPO}config/tendang.conf?v=${t}" >/dev/null 2>&1
+    chmod 644 /etc/tendang/tendang.conf 2>/dev/null
+
+    # --- pastikan unit vsip/vmip/vlip/vtrip terdaftar (kalau belum ada, buat) ---
+    local svc
+    for svc in vsip vmip vlip vtrip; do
+        if [ ! -f "/etc/systemd/system/${svc}.service" ]; then
+            case "$svc" in
+                vsip) cat > /etc/systemd/system/vsip.service <<'EOF'
+[Unit]
+Description=Limit IP SSH Service
+After=network.target
+
+[Service]
+WorkingDirectory=/root
+ExecStart=/usr/bin/bash /usr/bin/tendang
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+EOF
+                ;;
+                vmip) cat > /etc/systemd/system/vmip.service <<'EOF'
+[Unit]
+Description=Limit IP VMESS Service
+After=network.target
+
+[Service]
+WorkingDirectory=/root
+ExecStart=/usr/bin/bash vmess
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+EOF
+                ;;
+                vlip) cat > /etc/systemd/system/vlip.service <<'EOF'
+[Unit]
+Description=Limit IP VLESS Service
+After=network.target
+
+[Service]
+WorkingDirectory=/root
+ExecStart=/usr/bin/bash vless
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+EOF
+                ;;
+                vtrip) cat > /etc/systemd/system/vtrip.service <<'EOF'
+[Unit]
+Description=Limit IP TROJAN Service
+After=network.target
+
+[Service]
+WorkingDirectory=/root
+ExecStart=/usr/bin/bash trojan
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+EOF
+                ;;
+            esac
+            systemctl enable "${svc}" >/dev/null 2>&1
+        fi
+    done
+    systemctl daemon-reload >/dev/null 2>&1
+
+    # --- restart 4 service limit IP agar script baru langsung dipakai ---
+    for svc in vsip vmip vlip vtrip; do
+        systemctl enable "${svc}" >/dev/null 2>&1
+        systemctl restart "${svc}" >/dev/null 2>&1
+    done
 }
 
 clear
