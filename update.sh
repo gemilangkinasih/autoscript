@@ -63,12 +63,34 @@ res1() {
     wget -q -O /usr/bin/trojan  "${REPO}files/trojanx?v=${t}"  >/dev/null 2>&1
     chmod +x /usr/bin/tendang /usr/bin/vmess /usr/bin/vless /usr/bin/trojan 2>/dev/null
 
-    # --- library tema SC + config tendang (JANGAN timpa config yang sudah ada) ---
+    # --- library tema SC + config tendang ---
     mkdir -p /etc/sc-1forcr /etc/tendang 2>/dev/null
     wget -q -O /etc/sc-1forcr/tema.sh "${REPO}config/sc-tema.sh?v=${t}" >/dev/null 2>&1
     chmod 644 /etc/sc-1forcr/tema.sh 2>/dev/null
     [ -f /etc/tendang/tendang.conf ] || wget -q -O /etc/tendang/tendang.conf "${REPO}config/tendang.conf?v=${t}" >/dev/null 2>&1
     chmod 644 /etc/tendang/tendang.conf 2>/dev/null
+
+    # --- paksa aturan limit IP: MODE=detect, BY=subnet, PREFIX=24 ---
+    # (baris lain seperti BOT_GROUP / NOTIFY / WINDOW tidak diubah)
+    force_key() {
+        local f="$1" k="$2" v="$3"
+        mkdir -p "$(dirname "$f")" 2>/dev/null
+        [ -f "$f" ] || : > "$f"
+        if grep -qE "^${k}=" "$f"; then
+            sed -i -E "s|^${k}=.*|${k}=${v}|" "$f"
+        else
+            echo "${k}=${v}" >> "$f"
+        fi
+    }
+    force_key /etc/tendang/tendang.conf IPLIMIT_MODE detect
+    force_key /etc/tendang/tendang.conf IPLIMIT_BY subnet
+    force_key /etc/tendang/tendang.conf IPLIMIT_PREFIX 24
+    force_key /etc/tendang/vmess.conf VMIP_MODE detect
+    force_key /etc/tendang/vmess.conf VMIP_PREFIX 24
+    force_key /etc/tendang/vless.conf VLIP_MODE detect
+    force_key /etc/tendang/vless.conf VLIP_PREFIX 24
+    force_key /etc/tendang/trojan.conf TRIP_MODE detect
+    force_key /etc/tendang/trojan.conf TRIP_PREFIX 24
 
     # --- pastikan unit vsip/vmip/vlip/vtrip terdaftar (kalau belum ada, buat) ---
     local svc

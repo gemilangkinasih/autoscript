@@ -68,9 +68,10 @@ if [ ! -r "$CONF" ]; then
 IPLIMIT_MODE=detect
 
 # dasar pembanding limit:
-#   subnet = /16 (disarankan; rotasi IP operator seluler tidak dihitung dobel)
+#   subnet = /24 (rekomendasi; ketat per /24)
 #   ip     = alamat penuh (ketat, satu IP = satu perangkat)
 IPLIMIT_BY=subnet
+IPLIMIT_PREFIX=24
 
 # kecepatan pemantauan
 IPLIMIT_POLL=1            # detik antar pengambilan data
@@ -95,9 +96,9 @@ fi
 
 IPLIMIT_MODE="${IPLIMIT_MODE:-detect}"
 IPLIMIT_BY="${IPLIMIT_BY:-subnet}"
-# Panjang prefix subnet: 16 = /16 (longgar), 24 = /24 (lebih ketat).
+# Panjang prefix subnet: 24 = /24 (ketat, rekomendasi), 16 = /16 (longgar).
 # Hanya dipakai kalau IPLIMIT_BY=subnet.
-IPLIMIT_PREFIX="${IPLIMIT_PREFIX:-16}"
+IPLIMIT_PREFIX="${IPLIMIT_PREFIX:-24}"
 IPLIMIT_POLL="${IPLIMIT_POLL:-1}"
 IPLIMIT_EVAL="${IPLIMIT_EVAL:-5}"
 IPLIMIT_TTL="${IPLIMIT_TTL:-600}"
@@ -165,7 +166,7 @@ is_valid_ipv4() {
 }
 
 subnet_of() {
-  local p="${IPLIMIT_PREFIX:-16}"
+  local p="${IPLIMIT_PREFIX:-24}"
   printf '%s\n' "$1" | awk -F. -v p="$p" '{
     if (p >= 24)      printf "%s.%s.%s.0/24", $1, $2, $3
     else if (p >= 16) printf "%s.%s.0.0/16", $1, $2
