@@ -450,7 +450,7 @@ done
 g_top 0 "$W"
 g_box 0 "$W" "${banner}${UI_NC}"
 g_box 0 "$W" "${b1}Sumber${UI_NC}${UI_MUTED} : ${UI_NC}${UI_VAL}${SESS}${UI_NC}"
-g_box 0 "$W" "${b2}Limit${UI_NC}${UI_MUTED} : ${UI_NC}${UI_VAL}${BY}/${PREFIX}${UI_NC}${UI_MUTED} · mode ${UI_NC}${UI_VAL}${MODE}${UI_NC}${UI_MUTED} · service ${UI_NC}$(
+g_box 0 "$W" "${b2}Limit ${UI_NC}${UI_MUTED} : ${UI_NC}${UI_VAL}${BY}/${PREFIX}${UI_NC}${UI_MUTED} · mode ${UI_NC}${UI_VAL}${MODE}${UI_NC}${UI_MUTED} · service ${UI_NC}$(
   if [[ "$(svc_state)" == "active" ]]; then printf '%s' "${UI_OK}${UI_BOLD}active${UI_NC}"; else printf '%s' "${UI_BAD}${UI_BOLD}MATI${UI_NC}"; fi
 )"
 g_bot 0 "$W"

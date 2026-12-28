@@ -125,10 +125,33 @@ chmod 644 /etc/sc-1forcr/tema.sh 2>/dev/null
 chmod 644 /etc/sc-1forcr/version 2>/dev/null
 
 # konfigurasi tendang punya file sendiri (tidak menumpang /etc/sc-1forcr).
-# Jangan ditimpa kalau sudah ada, supaya pengaturan pengguna tidak hilang.
+# File yang belum ada diambil dari repo; aturan lama SELALU ditimpa ke
+# default: mode detect + subnet /24.
 mkdir -p /etc/tendang
 [ -f /etc/tendang/tendang.conf ] || wget -q -O /etc/tendang/tendang.conf "${REPO}config/tendang.conf" >/dev/null 2>&1
 chmod 644 /etc/tendang/tendang.conf 2>/dev/null
+
+force_key() {
+    local f="$1" k="$2" v="$3"
+    mkdir -p "$(dirname "$f")" 2>/dev/null
+    [ -f "$f" ] || : > "$f"
+    if grep -qE "^${k}=" "$f"; then
+        sed -i -E "s|^${k}=.*|${k}=${v}|" "$f"
+    else
+        echo "${k}=${v}" >> "$f"
+    fi
+}
+
+# limit IP 4 protokol: paksa detect + subnet /24 (menimpa aturan lama)
+force_key /etc/tendang/tendang.conf IPLIMIT_MODE detect
+force_key /etc/tendang/tendang.conf IPLIMIT_BY subnet
+force_key /etc/tendang/tendang.conf IPLIMIT_PREFIX 24
+force_key /etc/tendang/vmess.conf VMIP_MODE detect
+force_key /etc/tendang/vmess.conf VMIP_PREFIX 24
+force_key /etc/tendang/vless.conf VLIP_MODE detect
+force_key /etc/tendang/vless.conf VLIP_PREFIX 24
+force_key /etc/tendang/trojan.conf TRIP_MODE detect
+force_key /etc/tendang/trojan.conf TRIP_PREFIX 24
 # helper pembuat token bot (dipakai kalau admin ingin notif dari file token)
 wget -q -O /usr/local/sbin/tendang-bot-token "${REPO}config/tendang-bot-token" >/dev/null 2>&1
 chmod +x /usr/local/sbin/tendang-bot-token 2>/dev/null
@@ -140,8 +163,8 @@ chmod +x /usr/bin/tendang
 chmod +x /usr/bin/keamanan
 
 systemctl daemon-reload
-systemctl enable --now vsip
-systemctl enable --now vmip
-systemctl enable --now vlip
-systemctl enable --now vtrip
+for svc in vsip vmip vlip vtrip; do
+  systemctl enable "$svc" >/dev/null 2>&1
+  systemctl restart "$svc" >/dev/null 2>&1
+done
 systemctl enable --now keamanan

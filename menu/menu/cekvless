@@ -492,7 +492,7 @@ done
 row_ink 0 4; r1="${UI_TXT}"
 row_ink 2 4; r2="${UI_TXT}"
 g_top 0 "$W"
-g_box 0 "$W" "${r1}user aktif${UI_NC}${UI_MUTED}     : ${UI_NC}${UI_BOLD}${r1}${UNIQ}${UI_NC}"
+g_box 0 "$W" "${r1}user aktif${UI_NC}${UI_MUTED}      : ${UI_NC}${UI_BOLD}${r1}${UNIQ}${UI_NC}"
 if (( OVERN > 0 )); then
   g_box 0 "$W" "${r2}melebihi limit${UI_NC}${UI_MUTED}  : ${UI_NC}${UI_BAD}${UI_BOLD}${OVERN}${UI_NC}${UI_MUTED} ->${OVER_USERS}${UI_NC}"
 else
